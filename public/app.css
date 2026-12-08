@@ -1703,3 +1703,16 @@ a.pd:hover{transform:translateY(-4px)}
 .wlogo-sm{background:#141522!important}
 .wlprev{background:#141522;box-shadow:inset 0 0 0 1px var(--line2)}
 .lcic img{background:#141522}
+/* frozen account */
+.frzbox{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:18px;border-radius:18px;background:rgba(255,92,92,.08);box-shadow:inset 0 0 0 1px rgba(255,92,92,.35)}
+.frzbox.in{margin:0}
+.frzbox b{display:block;font-size:16px;color:#ff8a8a}
+.frzbox p{color:var(--mut);font-size:14px;margin-top:3px;line-height:1.5}
+.frzbox>div{flex:1;min-width:0}
+.frzi{flex:none;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(255,92,92,.15);color:#ff8a8a}
+.frzk{background:rgba(255,92,92,.15)!important;color:#ff8a8a!important}
+.cm4.frz{filter:grayscale(1) brightness(.55);cursor:not-allowed}
+.cm4.frz:hover{transform:none;box-shadow:none}
+.cm4.frz .go{display:none}
+.frzl{position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:99px;background:rgba(0,0,0,.45);color:#fff;z-index:2}
+@media(max-width:640px){.frzbox{flex-wrap:wrap}.frzbox .btn{width:100%}}

@@ -63,7 +63,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -281,7 +281,7 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, admin: isAdmin(env, u) });
 
 async function signupLimited(db, s, ip) {
   if (!ip) return false;
@@ -717,6 +717,7 @@ export async function onRequest({ request, env, params }) {
       return json({ ends: all ? 0 : monthEnd, prizes: all ? [] : [s.lb_prize_1, s.lb_prize_2, s.lb_prize_3], rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
     }
     if (path === '/cashout' && M === 'POST') {
+      if (u.frozen) return fail('Your account has been frozen for suspicious activity. Contact support to get it lifted.', 403);
       const method = String(body.method || ''), dest = clip(body.dest, 120), amount = Math.round(Number(body.amount));
       if (!methodList(s).includes(method)) return fail('That payout method is not available.');
       const me = METHODS[method];
@@ -812,13 +813,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
         for (const r of rows) r.linked = (await linkedAccounts(db, r.id)).length;
         return json({ rows });
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -844,6 +845,12 @@ export async function onRequest({ request, env, params }) {
             db.prepare('DELETE FROM notes WHERE user_id = ?').bind(id),
             db.prepare('UPDATE users SET balance = 0, lifetime = 0, ref_earned = 0 WHERE id = ?').bind(id),
           ]);
+          return json({ ok: true });
+        }
+        if (body.action === 'freeze' || body.action === 'unfreeze') {
+          const f = body.action === 'freeze';
+          await db.prepare('UPDATE users SET frozen = ?, frozen_note = ? WHERE id = ?').bind(f ? 1 : 0, f ? clip(body.note, 200) : '', id).run();
+          await notify(db, id, f ? 'frozen' : 'unfrozen', f ? 'Your account has been frozen' : 'Your account has been unfrozen', f ? 'Cash outs are paused because of suspicious activity. Contact support to get it lifted.' : 'Cash outs are available again. Thanks for your patience.');
           return json({ ok: true });
         }
         if (body.action === 'trust' || body.action === 'untrust') {
