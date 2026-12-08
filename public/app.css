@@ -1818,3 +1818,17 @@ a.pd:hover{transform:translateY(-4px)}
 .boostbar{background:linear-gradient(135deg,rgba(255,170,70,.09),rgba(255,140,60,.05)),var(--bg1);box-shadow:inset 0 0 0 1px rgba(255,160,70,.28)}
 .boostbi{background:linear-gradient(135deg,#ffa94a,#ff8a42)}
 .bprog i{background:#ff9a45}
+/* early release budget */
+.relb{padding:14px 16px;margin-bottom:16px;border-radius:16px;background:var(--bg1);box-shadow:inset 0 0 0 1px var(--line)}
+.relb.sm{margin-bottom:14px;background:var(--bg2)}
+.relb .between{align-items:flex-end;gap:12px}
+.relb b{display:block;font-size:14.5px}.relb small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.relbl{text-align:right}.relbl b{font-size:18px;color:var(--em);font-variant-numeric:tabular-nums}
+.relbar{position:relative;height:8px;border-radius:9px;background:var(--bg3);margin-top:10px;overflow:hidden}
+.relbar i{position:absolute;left:0;top:0;bottom:0;border-radius:9px}
+.relbar i.p{background:rgba(255,190,80,.55);z-index:1}
+.relbar i.u{background:var(--em);z-index:2}
+.relbadm{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:12.5px;font-weight:600;color:var(--mut)}
+.relbadm.over{color:#ffb35c}
+#main.enter .relbar i{animation:fill 1s var(--ease) .15s both}
+.relbl{flex:none}.relbl small{white-space:nowrap}

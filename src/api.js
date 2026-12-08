@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -521,6 +521,17 @@ async function postback(env, db, req, slug, ip) {
   return new Response('1');
 }
 
+/* ---------- monthly early release budget per member ---------- */
+const monthStartUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+const monthEndUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+async function releaseUsage(db, s, userId) {
+  const used = (await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS n FROM release_requests r JOIN tx t ON t.id = r.tx_id WHERE r.user_id = ? AND r.status = 'approved' AND r.updated_at >= ?").bind(userId, monthStartUTC()).first()).n;
+  const pending = (await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS n FROM release_requests r JOIN tx t ON t.id = r.tx_id WHERE r.user_id = ? AND r.status = 'requested'").bind(userId).first()).n;
+  const budget = s.release_budget_cents;
+  return { budget, used, pending, left: budget > 0 ? Math.max(0, budget - used - pending) : null, resets_at: monthEndUTC() };
+}
+const resetDay = () => new Date(monthEndUTC()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 /* ---------- rate boosts (real extra rewards, paid from the site's share, with an optional budget cap) ---------- */
 const activeBoosts = async (db) => (await db.prepare('SELECT id, wall, pct, ends_at, budget, spent, label_only, hide_src FROM boosts WHERE stopped = 0 AND ends_at > ? AND (label_only = 1 OR budget = 0 OR spent < budget) ORDER BY label_only, pct DESC').bind(now()).all()).results || [];
 const realBoosts = (list) => list.filter((b) => !b.label_only);
@@ -773,7 +784,7 @@ export async function onRequest({ request, env, params }) {
       let streak = 0; { const d = new Date(); if (!claimed) d.setUTCDate(d.getUTCDate() - 1); while (days.includes(d.toISOString().slice(0, 10))) { streak++; d.setUTCDate(d.getUTCDate() - 1); } }
       const unread = (await db.prepare('SELECT COUNT(*) AS n FROM notes WHERE user_id = ? AND read = 0').bind(u.id).first()).n;
       const latest = await db.prepare('SELECT id, title FROM notes WHERE user_id = ? ORDER BY id DESC LIMIT 1').bind(u.id).first();
-      return json({ user: { ...publicUser(env, u), pending: pend, unread, latest_note: latest ? latest.id : 0, latest_title: latest ? latest.title : '' }, daily: { claimed, streak } });
+      return json({ user: { ...publicUser(env, u), pending: pend, unread, latest_note: latest ? latest.id : 0, latest_title: latest ? latest.title : '', release: await releaseUsage(db, s, u.id) }, daily: { claimed, streak } });
     }
     if (path === '/chat' && M === 'GET') {
       await touch(db, u);
@@ -894,6 +905,7 @@ export async function onRequest({ request, env, params }) {
       if (open >= 5) return fail('You have 5 requests waiting. Wait for those to be reviewed first.');
       const day = (await db.prepare('SELECT COUNT(*) AS n FROM release_requests WHERE user_id = ? AND created_at > ?').bind(u.id, now() - DAY).first()).n;
       if (day >= 10) return fail('You\'ve sent a lot of requests today. Try again tomorrow.');
+      if (s.release_budget_cents > 0) { const ru = await releaseUsage(db, s, u.id); if (t.amount > ru.left) return fail('This would go over your ' + usd(ru.budget) + ' monthly early release limit. You have ' + usd(ru.left) + ' left this month' + (ru.pending ? ' (' + usd(ru.pending) + ' is waiting for review)' : '') + '. It resets on ' + resetDay() + '.'); }
       const r = await db.prepare("INSERT INTO release_requests(user_id, tx_id, note, status, created_at, updated_at) VALUES(?,?,?,'requested',?,?) RETURNING id").bind(u.id, txId, note, now(), now()).first();
       if (decoded.length) await db.batch(decoded.map((d) => db.prepare('INSERT INTO release_images(request_id, mime, data) VALUES(?,?,?)').bind(r.id, d.mime, d.b64)));
       return json({ ok: true, id: r.id });
@@ -1252,7 +1264,7 @@ export async function onRequest({ request, env, params }) {
       if (a === 'releases' && M === 'GET') {
         const st = ['requested', 'approved', 'denied'].includes(new URL(request.url).searchParams.get('status')) ? new URL(request.url).searchParams.get('status') : 'requested';
         const rows = (await db.prepare("SELECT r.*, t.amount, t.label, t.status AS tx_status, t.created_at AS earned_at, t.release_at, u.name, u.email, u.lifetime, u.created_at AS joined, u.trusted, u.banned, (SELECT COUNT(*) FROM release_requests x WHERE x.user_id = r.user_id AND x.status = 'approved') AS approved_before FROM release_requests r JOIN tx t ON t.id = r.tx_id JOIN users u ON u.id = r.user_id WHERE r.status = ? ORDER BY r.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
-        for (const r of rows) r.images = ((await db.prepare('SELECT id FROM release_images WHERE request_id = ? ORDER BY id').bind(r.id).all()).results || []).map((x) => x.id);
+        for (const r of rows) { r.images = ((await db.prepare('SELECT id FROM release_images WHERE request_id = ? ORDER BY id').bind(r.id).all()).results || []).map((x) => x.id); r.budget = await releaseUsage(db, s, r.user_id); }
         return json({ rows });
       }
       if (/^releases\/\d+$/.test(a) && M === 'POST') {
@@ -1261,6 +1273,7 @@ export async function onRequest({ request, env, params }) {
         if (!r) return fail('This request was already handled.');
         if (body.action === 'approve') {
           const t = await db.prepare('SELECT * FROM tx WHERE id = ?').bind(r.tx_id).first();
+          if (s.release_budget_cents > 0 && !body.force) { const ru = await releaseUsage(db, s, r.user_id); if (ru.used + t.amount > ru.budget) return fail('Approving this would take the member past their ' + usd(ru.budget) + ' monthly early release budget (' + usd(Math.max(0, ru.budget - ru.used)) + ' left this month).', 409); }
           const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(r.tx_id).run();
           if (up.meta && up.meta.changes) await applyApproved(db, s, t);
           await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id).run();
