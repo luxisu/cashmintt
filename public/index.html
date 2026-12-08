@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Cashmint pays you for surveys, games and app offers. Cash out in crypto, PayPal or gift cards.">
-<meta name="theme-color" content="#0e1311">
+<meta name="theme-color" content="#141522">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Cashmint</title>
 <script>if(typeof window.claude==="undefined"){window.claude={use:async()=>null};document.documentElement.classList.add("noclaude")}</script>
@@ -1031,6 +1031,216 @@ h1,.ph2 h1{font-weight:800}
 input:focus,select:focus,textarea:focus{border-color:var(--em);box-shadow:0 0 0 3px rgba(76,240,174,.16)}
 .feed .live i{box-shadow:0 0 0 3px rgba(76,240,174,.18)}
 ::selection{background:#0e5c40}
+/* ===== Cashmint v2: navy + mint, rewards-platform layout ===== */
+:root{--bg:#141522;--bg1:#1c1e2e;--bg2:#24273a;--bg3:#2d3147;--bg4:#373c55;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--ink:#f5f6fb;--mut:#a5a9c2;--dim:#737891;--em:#4cf0ae;--em2:#2fd393;--emt:rgba(76,240,174,.12);--gold:#4cf0ae;--side:#10111b}
+body{background:var(--bg);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body::before{background:var(--bg)}
+h1,h2,h3{font-weight:800;letter-spacing:-.03em}
+.sf,.dlg,.cdlg{background:var(--bg1)}
+.btn{border-radius:12px;font-weight:700}
+.btn.lg{border-radius:14px}
+/* app frame */
+.app2{display:grid;min-height:100svh}
+@media(min-width:1040px){.app2{grid-template-columns:248px minmax(0,1fr)}}
+.sb{display:none}
+@media(min-width:1040px){.sb{display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100svh;overflow-y:auto;padding:22px 14px 18px;background:var(--side);border-right:1px solid var(--line)}}
+.sb>a.home{padding:0 10px 22px}
+.sbg{font-size:11.5px;font-weight:800;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:18px 12px 8px}
+.sbl{display:flex;align-items:center;gap:12px;height:46px;padding:0 12px;border-radius:13px;color:var(--mut);font-weight:700;font-size:15px;transition:background .12s,color .12s;position:relative}
+.sbl:hover{background:var(--bg1);color:var(--ink)}
+.sbl.cur{background:var(--bg2);color:var(--ink)}
+.sbl.cur .i{color:var(--em)}
+.sbl .nb{margin-left:auto;min-width:22px;height:22px;padding:0 7px;border-radius:99px;background:var(--em);color:#03261a;font-size:11.5px;font-weight:800;display:grid;place-items:center}
+.sbcash{margin-top:auto;padding:16px;border-radius:18px;background:var(--bg1);border:1px solid var(--line)}
+.sbcash small{display:block;color:var(--dim);font-size:12.5px;font-weight:600}
+.sbcash b{display:block;font-size:26px;font-weight:800;letter-spacing:-.03em;margin:2px 0 10px;font-variant-numeric:tabular-nums}
+.sbcash .bar{height:6px;border-radius:9px;background:var(--bg3);overflow:hidden;margin-bottom:12px}
+.sbcash .bar i{display:block;height:100%;background:var(--em);border-radius:9px}
+.col2{min-width:0;display:flex;flex-direction:column}
+.tb2{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:rgba(20,21,34,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.tb2 .in{display:flex;align-items:center;gap:10px;height:68px;padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
+@media(min-width:1040px){.tb2 .in{padding:0 28px}.tb2 .mlogo{display:none}}
+.tb2 .ptl{font-size:20px;font-weight:800;letter-spacing:-.03em;display:none}
+@media(min-width:1040px){.tb2 .ptl{display:block}}
+.tb2 .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.bal2{display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 14px;border-radius:14px;background:var(--bg2);font-weight:800;font-size:16px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.bal2 .ad{width:32px;height:32px;border-radius:10px;background:var(--em);color:#03261a;display:grid;place-items:center}
+.ib2{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:var(--mut);background:var(--bg2);position:relative}
+.ib2:hover{color:var(--ink)}
+.ib2 .pip{position:absolute;top:10px;right:11px;width:9px;height:9px;border-radius:50%;background:var(--em);box-shadow:0 0 0 2px var(--bg2)}
+.cbtn{display:none}
+@media(min-width:1040px){.cbtn{display:inline-flex}}
+/* live strip */
+.lv{border-bottom:1px solid var(--line);background:var(--bg)}
+.lv .in{display:flex;align-items:center;gap:10px;height:58px;padding:0 0 0 max(16px,env(safe-area-inset-left,0px))}
+@media(min-width:1040px){.lv .in{padding-left:28px}}
+.lv .tag2{flex:none;display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:10px;background:var(--emt);color:var(--em);font-size:12px;font-weight:800;letter-spacing:.06em}
+.lv .tag2 i{width:7px;height:7px;border-radius:50%;background:var(--em);animation:blink 1.6s infinite}
+.lvt{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;padding-right:16px}
+.lvt::-webkit-scrollbar{display:none}
+.lc{flex:none;display:flex;align-items:center;gap:9px;height:40px;padding:0 12px 0 5px;border-radius:12px;background:var(--bg1);border:1px solid var(--line);font-size:13px;white-space:nowrap;max-width:300px}
+.lc .av{border-radius:9px}
+.lc span{overflow:hidden;text-overflow:ellipsis;color:var(--mut)}
+.lc span b{color:var(--ink);font-weight:700}
+.lc .a{font-weight:800;color:var(--em);font-variant-numeric:tabular-nums}
+.lv .none{font-size:13px;color:var(--dim)}
+.mn2{width:100%;max-width:1320px;margin:0 auto;padding:24px max(16px,3vw) calc(120px + env(safe-area-inset-bottom,0px))}
+@media(min-width:1040px){.mn2{padding:28px 28px 64px}.bnav3{display:none!important}}
+/* section heads */
+.sh4{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:36px 0 14px}
+.sh4 h2{font-size:22px}
+.sh4 p{color:var(--dim);font-size:13.5px;margin-top:3px;font-weight:500}
+.sh4 .nav{display:flex;gap:6px;align-items:center}
+.sh4 .va{white-space:nowrap;font-weight:700;font-size:14px;color:var(--em);padding:0 6px}
+.arw{width:36px;height:36px;border-radius:11px;background:var(--bg2);display:grid;place-items:center;color:var(--mut)}
+.arw:hover{color:var(--ink);background:var(--bg3)}
+@media(max-width:640px){.arw{display:none}}
+/* earn top */
+.top4{display:grid;gap:16px}
+@media(min-width:900px){.top4{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}}
+.balban{position:relative;overflow:hidden;background:#4cf0ae;color:#03261a;border-radius:26px;padding:26px;display:flex;flex-direction:column;gap:18px;min-height:230px}
+.balban .lf{position:absolute;right:-24px;bottom:-40px;width:250px;height:250px;pointer-events:none}
+.balban .hi{font-weight:700;font-size:15px;position:relative}
+.balban .big{font-size:clamp(46px,6vw,62px);font-weight:800;letter-spacing:-.045em;line-height:1;font-variant-numeric:tabular-nums}
+.balban .sub{font-weight:600;font-size:14px;margin-top:8px;opacity:.78}
+.balban .bar{position:relative;height:10px;border-radius:99px;background:rgba(3,38,26,.16);overflow:hidden;max-width:420px}
+.balban .bar i{display:block;height:100%;border-radius:99px;background:#03261a}
+.balban .acts{position:relative;display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.balban .btn{background:#03261a;color:#4cf0ae}
+.balban .btn:hover:not(:disabled){background:#0b3a28}
+.balban .btn.sec{background:rgba(3,38,26,.1);color:#03261a;box-shadow:none}
+.balban .btn.sec:hover:not(:disabled){background:rgba(3,38,26,.18)}
+.dly{background:var(--bg1);border:1px solid var(--line);border-radius:26px;padding:22px;display:flex;flex-direction:column;gap:16px}
+.dly h3{font-size:18px}
+.dly p{color:var(--dim);font-size:13.5px;margin-top:3px}
+.d7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.d7 div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0 8px;border-radius:12px;background:var(--bg2);font-size:11px;font-weight:700;color:var(--dim)}
+.d7 div b{font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+.d7 .on{background:var(--emt);color:var(--em)}
+.d7 .on b{color:var(--em)}
+.d7 .td{box-shadow:inset 0 0 0 2px var(--em)}
+.d7 .big{background:var(--bg3)}
+/* offer cards */
+.fs4{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 calc(-1*max(16px,3vw));padding:2px max(16px,3vw) 6px;scroll-padding:0 max(16px,3vw)}
+.fs4::-webkit-scrollbar{display:none}
+@media(min-width:1040px){.fs4{margin:0;padding:2px 0 6px;scroll-padding:0}}
+.fs4>.oc4{flex:0 0 clamp(168px,44vw,200px);scroll-snap-align:start}
+.og4{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr))}
+@media(max-width:420px){.og4{grid-template-columns:1fr 1fr;gap:10px}}
+.oc4{display:flex;flex-direction:column;text-align:left;background:var(--bg1);border:1px solid var(--line);border-radius:20px;overflow:hidden;transition:transform .15s,border-color .15s;min-width:0}
+.oc4:hover:not(:disabled){transform:translateY(-4px);border-color:var(--line2)}
+.oc4 .cv4{position:relative;aspect-ratio:1/1;overflow:hidden;background:var(--bg2)}
+.oc4 .cv4>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.oc4 .hot{position:absolute;top:10px;left:10px;height:24px;padding:0 9px;border-radius:8px;background:#ff6b4a;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;gap:4px}
+.oc4 .bd4{padding:12px 13px 0;display:flex;flex-direction:column;gap:5px;flex:1}
+.oc4 .t{font-weight:800;font-size:14.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
+.oc4 .p{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim);font-weight:600;min-width:0}
+.oc4 .p span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc4 .ft{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 13px 13px}
+.oc4 .rw{height:34px;padding:0 12px;border-radius:10px;background:var(--em);color:#03261a;font-weight:800;font-size:15px;display:inline-flex;align-items:center;font-variant-numeric:tabular-nums}
+.oc4 .tm{font-size:12px;color:var(--dim);font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.oc4.done{opacity:.55}
+.oc4.done .rw{background:var(--bg3);color:var(--mut)}
+.oc4 .req{font-size:11.5px;color:var(--am);font-weight:700}
+/* partner tiles */
+.pg4{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}
+@media(max-width:520px){.pg4{grid-template-columns:1fr 1fr;gap:10px}}
+.pt4{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:22px;min-height:140px;padding:16px;border-radius:20px;background:var(--c);color:#fff;text-align:left;transition:transform .15s}
+.pt4:hover{transform:translateY(-3px)}
+.pt4 .mk{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-weight:800;font-size:16px;letter-spacing:-.02em}
+.pt4 .up{position:absolute;top:16px;right:16px;height:26px;padding:0 9px;border-radius:8px;background:rgba(0,0,0,.22);font-size:12px;font-weight:800;display:flex;align-items:center}
+.pt4 b{display:block;font-size:17px;font-weight:800;letter-spacing:-.02em;line-height:1.2}
+.pt4 small{display:block;font-size:12.5px;font-weight:600;opacity:.82;margin-top:2px}
+.pt4 .gl{position:absolute;right:-14px;bottom:-18px;font-size:96px;font-weight:800;line-height:1;opacity:.09;letter-spacing:-.06em;pointer-events:none}
+/* quick tasks + invite */
+.qt4{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.qt{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px;border-radius:20px;background:var(--bg1);border:1px solid var(--line)}
+.qt b{display:block;font-weight:800}
+.qt small{display:block;color:var(--dim);font-size:12.5px;font-weight:600}
+.inv4{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-top:36px;padding:24px;border-radius:24px;background:#2b2f6b;color:#fff}
+.inv4 h3{font-size:21px}
+.inv4 p{opacity:.8;margin-top:4px;font-size:14px}
+.inv4 .pct{font-size:54px;font-weight:800;letter-spacing:-.05em;line-height:1;color:#4cf0ae}
+@media(max-width:640px){.inv4 .pct{display:none}}
+.inv4 .btn{background:#fff;color:#141522}
+/* page head + tabs */
+.ph4{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.ph4 h1{font-size:30px}
+.ph4 p{color:var(--mut);margin-top:4px}
+.tabs4{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-bottom:14px}
+.tabs4::-webkit-scrollbar{display:none}
+.tabs4 button{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 15px;border-radius:13px;background:var(--bg1);border:1px solid var(--line);color:var(--mut);font-weight:700;font-size:14px}
+.tabs4 button span{font-size:12px;color:var(--dim)}
+.tabs4 button[aria-pressed=true]{background:var(--em);border-color:var(--em);color:#03261a}
+.tabs4 button[aria-pressed=true] span{color:#03261a;opacity:.7}
+.tools4{display:flex;gap:8px;margin-bottom:20px}
+.srch{position:relative;flex:1}
+.srch .i{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
+.srch input{height:48px;border-radius:14px;padding-left:44px;background:var(--bg1);border-color:var(--line)}
+.fb4{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 16px;border-radius:14px;background:var(--bg1);border:1px solid var(--line);font-weight:700;color:var(--mut)}
+.fb4 .n{min-width:20px;height:20px;border-radius:99px;background:var(--em);color:#03261a;font-size:11.5px;display:grid;place-items:center}
+/* cashout */
+.cb4{display:grid;gap:16px;margin-bottom:8px}
+@media(min-width:900px){.cb4{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
+.cb4 .balban{min-height:0}
+.cinfo{background:var(--bg1);border:1px solid var(--line);border-radius:26px;padding:22px;display:grid;gap:12px;align-content:start}
+.cinfo div{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--mut)}
+.cinfo div b{color:var(--ink);font-variant-numeric:tabular-nums}
+.cm4g{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}
+@media(max-width:520px){.cm4g{grid-template-columns:1fr 1fr;gap:10px}}
+.cm4{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:26px;min-height:150px;padding:16px;border-radius:20px;background:var(--c);color:var(--tc,#fff);text-align:left;transition:transform .15s}
+.cm4:hover{transform:translateY(-3px)}
+.cm4 .sy{font-size:34px;font-weight:800;line-height:1;letter-spacing:-.04em}
+.cm4 b{display:block;font-size:16px;font-weight:800}
+.cm4 small{display:block;font-size:12.5px;font-weight:600;opacity:.8;margin-top:2px}
+.cm4 .go{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:9px;background:rgba(0,0,0,.18);display:grid;place-items:center}
+/* landing */
+.lh{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:rgba(20,21,34,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.lh .in,.lw2{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.lh .in{display:flex;align-items:center;gap:28px;height:72px}
+.lh nav{display:none;gap:24px;font-weight:700;font-size:14.5px;color:var(--mut)}
+.lh nav a:hover{color:var(--ink)}
+@media(min-width:900px){.lh nav{display:flex}}
+.lh .r{margin-left:auto;display:flex;gap:8px}
+.lhero{padding-block:56px 64px}
+.lhero .lw2{display:grid;gap:40px;align-items:center}
+@media(min-width:980px){.lhero .lw2{grid-template-columns:minmax(0,1.1fr) minmax(0,440px);gap:56px}}
+.kick2{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px 0 6px;border-radius:99px;background:var(--bg1);border:1px solid var(--line);font-size:13.5px;font-weight:600;color:var(--mut)}
+.kick2 b{height:24px;padding:0 9px;border-radius:99px;background:var(--em);color:#03261a;display:inline-flex;align-items:center;font-size:11.5px;font-weight:800}
+.lhero h1{font-size:clamp(42px,6.2vw,74px);line-height:1;letter-spacing:-.05em;margin-top:22px;max-width:11ch}
+.lhero h1 em{font-style:normal;color:var(--em)}
+.lhero .lead{font-size:18px;color:var(--mut);max-width:44ch;margin-top:20px;line-height:1.55}
+.lhero .ctas{display:flex;gap:10px;flex-wrap:wrap;margin-top:30px}
+.paysw{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:30px}
+.paysw small{font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--dim);margin-right:4px}
+.paysw span{height:38px;padding:0 12px;border-radius:11px;background:var(--bg1);border:1px solid var(--line);display:flex;align-items:center;gap:7px;font-weight:700;font-size:13.5px}
+.paysw span i{font-style:normal;font-weight:800}
+.facts4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:30px;max-width:540px}
+.facts4 div{padding:14px;border-radius:16px;background:var(--bg1);border:1px solid var(--line)}
+.facts4 b{display:block;font-size:22px;font-weight:800;letter-spacing:-.03em}
+.facts4 span{font-size:12.5px;color:var(--dim);font-weight:600}
+.lhero .sucard{width:100%;max-width:none;margin:0;background:var(--bg1);border:1px solid var(--line);border-radius:26px}
+.lsec4{padding-block:56px;border-top:1px solid var(--line)}
+.lsec4 .hd4{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.lsec4 h2{font-size:clamp(28px,3.6vw,42px);letter-spacing:-.04em;max-width:20ch}
+.lsec4 .hd4 p{color:var(--mut);max-width:44ch}
+.how4{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.how4>div{padding:24px;border-radius:22px;background:var(--bg1);border:1px solid var(--line)}
+.how4 .n{font-size:44px;font-weight:800;letter-spacing:-.05em;color:var(--em);line-height:1}
+.how4 b{display:block;font-size:18px;font-weight:800;margin:18px 0 6px}
+.how4 p{color:var(--mut);font-size:14.5px}
+.way4{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.way4 .pt4{min-height:190px}
+.way4 .pt4 b{font-size:22px}
+.cta4{display:grid;gap:24px;align-items:center;padding:clamp(24px,4vw,44px);border-radius:28px;background:var(--bg1);border:1px solid var(--line);overflow:hidden}
+@media(min-width:860px){.cta4{grid-template-columns:minmax(0,1fr) minmax(0,360px)}}
+.cta4 h2{font-size:clamp(28px,3.6vw,42px);letter-spacing:-.04em;max-width:16ch}
+.cta4 p{color:var(--mut);margin:12px 0 24px;max-width:44ch}
+.cta4 .art4 svg{width:100%;height:auto;display:block}
+.ft4{padding-block:40px 56px;border-top:1px solid var(--line);color:var(--mut);font-size:14px}
+.ft4 .lw2{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.ft4 .lk{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+.ft4 a:hover{color:var(--ink)}
 </style>
 
 <div id="app"></div>
@@ -1455,7 +1665,7 @@ A.resend=()=>{const u=U();u.vcode=String(Math.floor(100000+Math.random()*9e5));s
 A.menu=el=>{const mn=el.nextElementSibling,open=mn.hidden;$$('.menu').forEach(x=>{x.hidden=true;x.previousElementSibling?.setAttribute('aria-expanded','false')});if(open){mn.hidden=false;el.setAttribute('aria-expanded','true')}};
 A.gonote=el=>{const n=U().notes.find(x=>x.id===el.dataset.id);if(n){n.read=1;save()}location.hash='notifications';render()};
 A.more=()=>{const u=U(),n=unread(u),ci=u.w.days.includes(today());
- const tiles=[['daily','Daily','cal',ci?'':'+50'],['referrals','Invite','users',''],['leaderboard','Ranks','trophy',''],['wallet','History','list',''],['notifications','Alerts','bell',n?String(n):''],['chat','Chat','chat',chatUnread()?String(chatUnread()):'']];
+ const tiles=[['daily','Daily','cal',ci?'':'+$0.05'],['referrals','Invite','users',''],['leaderboard','Ranks','trophy',''],['wallet','History','list',''],['notifications','Alerts','bell',n?String(n):''],['chat','Chat','chat',chatUnread()?String(chatUnread()):'']];
  dlg('Menu','',`<a class="mprof" href="#account">${AV(u.name,46)}<span><b>${esc(u.name)}</b><small>${esc(u.email)}</small></span><span class="cv" style="margin-left:auto">${cz(u.w.bal)}</span></a>
  <div class="mgrid">${tiles.map(([id,nm,ic,b])=>id==='chat'?`<button class="mtile" data-act="chatopen"><span class="mti">${I(ic,20)}</span>${nm}${b?`<span class="mbadge">${b}</span>`:''}</button>`:`<a class="mtile ${route===id?'cur':''}" href="#${id}"><span class="mti">${I(ic,20)}</span>${nm}${b?`<span class="mbadge">${b}</span>`:''}</a>`).join('')}</div>
  <div class="mlist"><a href="#welcome">${I('home',18)}Home page</a><a href="#home">${I('chart',18)}Dashboard</a><a href="#support">${I('help',18)}Help center</a><a href="#account">${I('user',18)}Settings</a><a href="#admin">${I('admin',18)}Admin</a><button data-act="logout" class="out">${I('out',18)}Log out</button></div>`)};
@@ -1694,26 +1904,26 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='o-dev'){oDev=
 
 /* ================= CASHMINT IDENTITY LAYER ================= */
 const tickerHTML=()=>{const l=EI().sort((a,b)=>b.pts-a.pts).slice(0,10);if(!l.length)return'';const one=l.map(it=>`<button class="tc2" ${U()?eAct(it):'data-act="go" data-v="signup"'}><span class="ic">${cover(it)}</span><b>${esc(it.t)}</b><span class="g">+${cz(it.pts)}</span></button>`).join('');return`<div class="tick"><div class="in"><span class="hotl">${I('fire',15,2)}HOT NOW</span><div class="tview"><div class="ttrack">${one}${one}</div></div></div></div>`};
-function oc2(it,done){return`<button class="oc3 ${done?'done':''}" ${eAct(it)} ${done?'disabled':''} aria-label="${esc(it.t)}, ${fmt(it.pts)} coins"><span class="cov">${cover(it)}${it.hot&&!done?`<span class="pop">${I('fire',12,2.2)}Hot</span>`:''}${done?'':`<span class="rwd">${cz(it.pts)}</span>`}</span><span class="ob"><span class="ot">${esc(it.t)}</span><span class="om">${PM(it.prov,18)}${esc(it.prov)}<span class="sep">·</span>${I('clock',12)}${esc(it.time)}</span><span class="pf">${PLAT(it).map(p=>`<span>${p}</span>`).join('')}${it.req?`<span style="color:var(--am)">${esc(it.req)}</span>`:''}</span></span></button>`}
+function oc2_v5(it,done){return`<button class="oc3 ${done?'done':''}" ${eAct(it)} ${done?'disabled':''} aria-label="${esc(it.t)}, ${fmt(it.pts)} coins"><span class="cov">${cover(it)}${it.hot&&!done?`<span class="pop">${I('fire',12,2.2)}Hot</span>`:''}${done?'':`<span class="rwd">${cz(it.pts)}</span>`}</span><span class="ob"><span class="ot">${esc(it.t)}</span><span class="om">${PM(it.prov,18)}${esc(it.prov)}<span class="sep">·</span>${I('clock',12)}${esc(it.time)}</span><span class="pf">${PLAT(it).map(p=>`<span>${p}</span>`).join('')}${it.req?`<span style="color:var(--am)">${esc(it.req)}</span>`:''}</span></span></button>`}
 function mintArt(){
  const leaf=(x,y,L,W,a,f,v)=>`<g transform="translate(${x} ${y}) rotate(${a})"><path d="M0 0C${L*.22} ${-W} ${L*.72} ${-W*1.05} ${L} 0C${L*.72} ${W*1.05} ${L*.22} ${W} 0 0Z" fill="${f}"/><path d="M2 0L${L*.9} 0${[.28,.5,.7].map(t=>`M${L*t} 0L${L*t+L*.14} ${-W*.62}M${L*t} 0L${L*t+L*.14} ${W*.62}`).join('')}" stroke="${v}" stroke-width="2.4" stroke-linecap="round" fill="none"/></g>`;
  const D='#1fae78',M='#4cf0ae',L2='#2fd393',V='#0e5c40',V2='#13774f';
  let coins='';[[178,170,0,17],[438,130,.8,15],[150,300,1.6,13],[470,270,2.3,16],[300,64,1.2,12]].forEach(([x,y,d,r])=>{coins+=`<g class="coinfly" style="animation-delay:${d}s;transform-box:fill-box"><circle cx="${x}" cy="${y}" r="${r}" fill="#dffbec" stroke="#2fd393" stroke-width="3"/><text x="${x}" y="${y+r*.36}" text-anchor="middle" font-size="${r*1.05}" font-weight="800" fill="#0e5c40" font-family="Plus Jakarta Sans,sans-serif">$</text></g>`});
  return`<svg viewBox="0 0 600 460" aria-hidden="true">
- <circle cx="300" cy="235" r="196" fill="#151b18"/><circle cx="300" cy="235" r="196" fill="none" stroke="rgba(220,255,238,.07)" stroke-width="2"/>
+ <circle cx="300" cy="235" r="196" fill="#24273a"/><circle cx="300" cy="235" r="196" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="2"/>
  <path d="M300 446C296 360 292 260 302 150C306 120 304 100 300 84" fill="none" stroke="${V2}" stroke-width="9" stroke-linecap="round"/>
  ${leaf(298,392,150,52,-24,D,V)}${leaf(296,384,150,52,204,D,V)}
  ${leaf(297,300,160,58,-30,L2,V)}${leaf(296,292,158,56,210,L2,V)}
  ${leaf(301,210,130,48,-36,M,V2)}${leaf(300,204,128,46,216,M,V2)}
  ${leaf(302,138,92,34,-48,M,V2)}${leaf(302,134,90,33,228,M,V2)}
  ${leaf(300,92,58,22,-78,M,V2)}${leaf(300,92,54,20,258,M,V2)}
- <ellipse cx="300" cy="446" rx="150" ry="10" fill="#0a0f0d"/>
+ <ellipse cx="300" cy="446" rx="150" ry="10" fill="#141522"/>
  ${coins}
- <g transform="translate(420 330)"><rect width="160" height="60" rx="16" fill="#151b18" stroke="rgba(220,255,238,.14)"/><circle cx="30" cy="30" r="14" fill="#dffbec" stroke="#2fd393" stroke-width="3"/><text x="30" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#0e5c40" font-family="Plus Jakarta Sans,sans-serif">$</text><text x="54" y="26" font-size="12" font-weight="700" fill="#9fb0a8" font-family="Plus Jakarta Sans,sans-serif">Reward approved</text><text x="54" y="45" font-size="16" font-weight="800" fill="#4cf0ae" font-family="Plus Jakarta Sans,sans-serif">+$4.50</text></g>
- <g transform="translate(24 360)"><rect width="148" height="56" rx="16" fill="#151b18" stroke="rgba(220,255,238,.14)"/><text x="18" y="24" font-size="12" font-weight="700" fill="#9fb0a8" font-family="Plus Jakarta Sans,sans-serif">Cashed out</text><text x="18" y="43" font-size="16" font-weight="800" fill="#effaf5" font-family="Plus Jakarta Sans,sans-serif">$10.00 · ₿</text></g></svg>`}
+ <g transform="translate(420 330)"><rect width="160" height="60" rx="16" fill="#24273a" stroke="rgba(255,255,255,.12)"/><circle cx="30" cy="30" r="14" fill="#dffbec" stroke="#2fd393" stroke-width="3"/><text x="30" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#0e5c40" font-family="Plus Jakarta Sans,sans-serif">$</text><text x="54" y="26" font-size="12" font-weight="700" fill="#a5a9c2" font-family="Plus Jakarta Sans,sans-serif">Reward approved</text><text x="54" y="45" font-size="16" font-weight="800" fill="#4cf0ae" font-family="Plus Jakarta Sans,sans-serif">+$4.50</text></g>
+ <g transform="translate(24 360)"><rect width="148" height="56" rx="16" fill="#24273a" stroke="rgba(255,255,255,.12)"/><text x="18" y="24" font-size="12" font-weight="700" fill="#a5a9c2" font-family="Plus Jakarta Sans,sans-serif">Cashed out</text><text x="18" y="43" font-size="16" font-weight="800" fill="#f5f6fb" font-family="Plus Jakarta Sans,sans-serif">$10.00 · ₿</text></g></svg>`}
 
 /* ---------- landing ---------- */
-function landing(){const items=EI(),tot=items.reduce((a,i)=>a+i.pts,0);
+function landing_v5(){const items=EI(),tot=items.reduce((a,i)=>a+i.pts,0);
  return`<header class="hdr"><div class="in"><a href="#welcome">${wordmark()}</a><div class="hr">${U()?`<a class="btn" href="#earn">Open app ${I('arrow',16)}</a>`:`<a class="btn sec hide-s" href="#login">Log in</a><a class="btn" href="#join" data-scroll="join">Join free</a>`}</div></div></header>${tickerHTML()}
  <section class="hero3"><div class="in"><div>
   <span class="kick"><b>NEW</b>Cash out from $${DB.cfg.minW} in crypto or PayPal</span>
@@ -1733,7 +1943,7 @@ function landing(){const items=EI(),tot=items.reduce((a,i)=>a+i.pts,0);
  <footer class="foot2"><div>${wordmark(28)}<p style="margin-top:10px">Demo build. Offers are sample data and no real money moves.</p></div><div class="row" style="gap:20px"><a href="#login">Log in</a><a href="#join" data-scroll="join">Join</a><span>support@cashmint.app</span></div></footer>`}
 
 /* ---------- shell with raised Cash out button ---------- */
-function shell(r,body){const u=U(),n=unread(u);
+function shell_v5(r,body){const u=U(),n=unread(u);
  return`<header class="hdr"><div class="in"><a href="#earn">${wordmark()}</a><nav class="dnav">${BNAV.map(([id,nm,ic])=>`<a href="#${id}" class="${r===id?'cur':''}">${I(ic,18)}${nm}</a>`).join('')}</nav><div class="hr">
   <div class="dd"><button class="hib" data-act="menu" aria-label="Notifications" aria-expanded="false">${I('bell',22)}${n?'<span class="pip"></span>':''}</button><div class="menu" hidden><div class="mh"><b style="font-weight:700">Notifications</b>${n?`<button class="lnk" style="font-size:13px" data-act="readall">Mark all read</button>`:''}</div>${u.notes.slice(0,5).map(x=>`<button class="mnote" data-act="gonote" data-id="${x.id}">${G(CATN[x.k]?x.k:'bonus',30)}<span><b>${esc(x.t)}</b><small>${esc(x.b)}</small></span></button>`).join('')||'<div class="empty" style="padding:20px">You\'re all caught up.</div>'}<div class="msep"></div><a class="mi" href="#notifications">${I('list',16)}View all</a></div></div>
   <a class="cpill" href="#cashout" aria-label="Balance"><span data-b="coins">${m(u.w.bal)}</span></a>
@@ -1886,6 +2096,108 @@ function chatFab(){const n=chatUnread();return`<div class="cfab"><button class="
  room.onPeers(c=>{CHAT.online=count(c.peers);syncPip()});
  room.presence({on:1});
 }catch(e){}})();
+
+/* ================= CASHMINT V2 LAYER: navy + mint rewards platform ================= */
+const PCOL={'Arcade Quest':'#e8621f','AppTrial':'#5b4bff','OfferVault':'#1688d8','Pulse Offers':'#e23d73','Pulse Surveys':'#3d5cff','PanelPoint':'#8447f0','Opinia':'#0e9c8f','QuickPoll Co':'#cc7a08'};
+const MCOL={eth:['#4b5bd6','#fff'],sol:['#7b3fe4','#fff'],usdt:['#14946f','#fff'],paypal:['#1f5fd6','#fff'],btc:['#f29a2e','#2a1700'],ltc:['#5c6b8a','#fff'],amazon:['#232f3e','#ffb547'],visa:['#3a37b8','#fff']};
+const MGRP_CASH=['paypal','visa'],MGRP_GIFT=['amazon'];
+const mgrp=()=>[['Cash','Sent to your account',METHODS.filter(x=>MGRP_CASH.includes(x.id))],['Crypto','Sent to your wallet',METHODS.filter(x=>!MGRP_CASH.includes(x.id)&&!MGRP_GIFT.includes(x.id))],['Gift cards','Code sent by email',METHODS.filter(x=>MGRP_GIFT.includes(x.id))]].filter(g=>g[2].length);
+const pl=(n,w)=>n+' '+w+(n===1?'':'s');
+const ini=p=>p.includes(' ')?p.split(/\s+/).map(x=>x[0]).join('').slice(0,2):p.slice(0,2);
+const LEAF=(c='#03261a')=>`<svg class="lf" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-.2-3.6-.1-7 .4-10.6" fill="none" stroke="${c}" stroke-width="1.1" stroke-linecap="round" opacity=".14"/><path d="M11.7 13.4C7.6 13.6 4.9 11.3 4.5 7c4.2-.3 7 2 7.2 6.4z" fill="${c}" opacity=".12"/><path d="M12.3 11.2c.3-4.5 3.2-7.1 7.4-7-.2 4.5-3.1 7-7.4 7z" fill="${c}" opacity=".12"/></svg>`;
+const frac$=w=>Math.min(1,w.bal/(DB.cfg.minW*DB.cfg.rate));
+
+/* offer card */
+function oc4(it,done,act){return`<button class="oc4 ${done?'done':''}" ${act||eAct(it)} ${done?'disabled':''} aria-label="${esc(it.t)}, ${m(it.pts)}"><span class="cv4">${cover(it)}${it.hot&&!done?`<span class="hot">${I('fire',12,2.2)}Hot</span>`:''}</span><span class="bd4"><span class="t">${esc(it.t)}</span><span class="p">${PM(it.prov,18)}<span>${esc(it.prov)}</span></span>${it.req?`<span class="req">${esc(it.req)}</span>`:''}</span><span class="ft"><span class="rw">${done?'Done':cz(it.pts)}</span><span class="tm">${I('clock',12)}${esc(it.time)}</span></span></button>`}
+function oc2(it,done){return oc4(it,done)}
+const fsec=(id,t,sub,cards,more)=>`<section><div class="sh4"><div><h2>${t}</h2>${sub?`<p>${sub}</p>`:''}</div><div class="nav">${more||''}<button class="arw" data-act="fscr" data-v="${id}" data-d="-1" aria-label="Scroll left">${I('back',16)}</button><button class="arw" data-act="fscr" data-v="${id}" data-d="1" aria-label="Scroll right">${I('arrow',16)}</button></div></div><div class="fs4" id="${id}">${cards}</div></section>`;
+A.fscr=el=>{const sc=$('#'+el.dataset.v);sc&&sc.scrollBy({left:+el.dataset.d*sc.clientWidth*.8,behavior:RM?'auto':'smooth'})};
+const ptile=(name,sub,up,act)=>`<button class="pt4" style="--c:${PCOL[name]||'#3d5cff'}" ${act}><span class="mk">${esc(ini(name))}</span>${up?`<span class="up">Up to ${up}</span>`:''}<span><b>${esc(name)}</b><small>${sub}</small></span><span class="gl" aria-hidden="true">${esc(ini(name))}</span></button>`;
+
+/* live strip: real activity on this site */
+function liveStrip(){const f=realFeed();return`<div class="lv" aria-label="Live activity"><div class="in"><span class="tag2"><i></i>LIVE</span>${f.length?`<div class="lvt">${f.map(e=>`<div class="lc" title="${esc(when(e.at))}">${AV(e.n==='You'?(U()?.name||'You'):e.n,30)}<span><b>${esc(e.n)}</b> ${esc(e.txt)}</span><span class="a">${e.usd?'$'+e.usd.toFixed(2):'+'+m(e.pts)}</span></div>`).join('')}</div>`:'<span class="none">Rewards and cashouts show up here as they happen.</span>'}</div></div>`}
+
+/* app shell */
+const SBN=[['earn','Earn','earn'],['offers','Offers','star'],['surveys','Surveys','survey'],['daily','Daily bonus','cal'],['cashout','Cash out','wallet']];
+const SBN2=[['referrals','Invite friends','users'],['leaderboard','Leaderboard','trophy'],['wallet','History','list'],['support','Help','help'],['account','Settings','user']];
+function shell(r,body){const u=U(),w=u.w,n=unread(u),ci=w.days.includes(today()),fr=frac$(w);
+ const lk=([id,nm,ic])=>`<a class="sbl ${r===id||(id==='cashout'&&r==='withdraw')?'cur':''}" href="#${id}">${I(ic,20)}${nm}${id==='daily'&&!ci?'<span class="nb">+$0.05</span>':''}${id==='notifications'&&n?`<span class="nb">${n}</span>`:''}</a>`;
+ return`<div class="app2"><aside class="sb" aria-label="Main menu"><a class="home" href="#earn">${wordmark(32)}</a>${SBN.map(lk).join('')}<div class="sbg">Account</div>${SBN2.map(lk).join('')}${CHAT.state!=='off'?`<button class="sbl" data-act="chatopen">${I('chat',20)}Chat</button>`:''}
+  <div class="sbcash"><small>Balance</small><b data-b="coins">${m(w.bal)}</b><div class="bar"><i data-b="barw" style="width:${fr*100}%"></i></div><a class="btn full" href="#cashout">${fr>=1?'Cash out':togo(w)}</a></div></aside>
+ <div class="col2"><header class="tb2"><div class="in"><a class="mlogo" href="#earn">${wordmark(30)}</a><div class="r">
+  <div class="dd"><button class="ib2" data-act="menu" aria-label="Notifications" aria-expanded="false">${I('bell',20)}${n?'<span class="pip"></span>':''}</button><div class="menu" hidden><div class="mh"><b style="font-weight:800">Notifications</b>${n?`<button class="lnk" style="font-size:13px" data-act="readall">Mark all read</button>`:''}</div>${u.notes.slice(0,5).map(x=>`<button class="mnote" data-act="gonote" data-id="${x.id}">${G(CATN[x.k]?x.k:'bonus',30)}<span><b>${esc(x.t)}</b><small>${esc(x.b)}</small></span></button>`).join('')||'<div class="empty" style="padding:20px">You\'re all caught up.</div>'}<div class="msep"></div><a class="mi" href="#notifications">${I('list',16)}View all</a></div></div>
+  <a class="bal2" href="#cashout" aria-label="Balance"><span data-b="coins">${m(w.bal)}</span><span class="ad">${I('wallet',17,2)}</span></a>
+  <a class="btn cbtn" href="#cashout">Cash out</a>
+  <a class="ib2 hide-s" href="#account" aria-label="Account">${AV(u.name,30)}</a></div></div></header>
+  ${liveStrip()}<main class="mn2" id="main">${body}</main></div></div>
+ <nav class="bnav3" aria-label="Primary"><a href="#earn" class="${r==='earn'?'cur':''}">${I('home',22)}Earn</a><a href="#offers" class="${r==='offers'?'cur':''}">${I('star',22)}Offers</a><a href="#cashout" class="bfab ${r==='cashout'||r==='withdraw'?'cur':''}"><span class="o">${I('wallet',26,2)}</span>Cash out</a><a href="#surveys" class="${r==='surveys'?'cur':''}">${I('survey',22)}Surveys</a><button data-act="more" class="${['home','daily','wallet','referrals','leaderboard','notifications','support','account','admin'].includes(r)?'cur':''}">${I('menu',22)}More</button></nav>${chatFab()}`}
+
+/* balance banner */
+const balBan=(u,hi)=>{const w=u.w,fr=frac$(w);return`<div class="balban">${LEAF()}<span class="hi">${hi}</span><div><div class="big" data-b="coins">${m(w.bal)}</div><div class="sub">${m(pendingPts(w))} pending · ${fr>=1?'ready to cash out':togo(w)}</div></div><div class="bar"><i data-b="barw" style="width:${fr*100}%"></i></div><div class="acts"><a class="btn" href="#cashout">${I('wallet',17,2)}Cash out</a><a class="btn sec" href="#wallet">${I('list',17)}History</a></div></div>`};
+
+/* daily card */
+function dailyCard(w){const ci=w.days.includes(today()),st=streak(w),pos=ci?((st-1)%7):(st%7);
+ return`<div class="dly"><div><h3>Daily bonus</h3><p>Check in every day. Day 7 pays $0.50.</p></div><div class="d7">${[1,2,3,4,5,6,7].map(d=>{const i=d-1,on=i<pos||(ci&&i===pos),td=!ci&&i===pos;return`<div class="${on?'on':''} ${td?'td':''} ${d===7&&!on?'big':''}">Day ${d}<b>${d===7?'$0.50':'$0.05'}</b></div>`}).join('')}</div><button class="btn full" data-act="checkin" ${ci?'disabled':''}>${ci?`Checked in · ${st}-day streak`:'Claim today\'s bonus'}</button></div>`}
+
+/* Earn */
+V.earn=()=>{const u=U(),w=u.w,all=EI(),open=all.filter(i=>!w.credited[i.k]),offers=open.filter(i=>i.kind!=='survey'),surveys=open.filter(i=>i.kind==='survey'),vids=w.vids[today()]||0,sites=w.sites[today()]||0;
+ const first=(u.name||'').split(/\s+/)[0];
+ const sprov=[...new Set(SURVEYS.map(s=>s.prov))].map(p=>{const its=all.filter(i=>i.prov===p&&i.kind==='survey');return ptile(p,`${pl(its.filter(i=>!w.credited[i.k]).length,'survey')} open`,cz(Math.max(0,...its.map(i=>i.pts))),`data-act="sprov" data-v="${esc(p)}"`)}).join('');
+ const walls=WALLS.map(x=>{const its=all.filter(i=>i.wall===x.id);return ptile(x.n,`${pl(its.filter(i=>!w.credited[i.k]).length,'offer')} · ${esc(x.d)}`,cz(Math.max(0,...its.map(i=>i.pts))),`data-act="wall" data-v="${esc(x.n)}"`)}).join('');
+ return`<div class="top4">${balBan(u,`Welcome back${first?', '+esc(first):''}`)}${dailyCard(w)}</div>
+ ${offers.length?fsec('fs-feat','Featured offers','The biggest rewards open right now.',offers.sort((a,b)=>b.pts-a.pts).slice(0,10).map(it=>oc4(it,0)).join(''),'<a class="va" href="#offers">See all</a>'):''}
+ <section><div class="sh4"><div><h2>Offer partners</h2><p>Each partner brings its own list of games, apps and sign-ups.</p></div></div><div class="pg4">${walls}</div></section>
+ ${surveys.length?fsec('fs-sv','Quick surveys','Share your opinion. Most take under 15 minutes.',surveys.sort(ESORT.best).map(it=>oc4(it,0)).join(''),'<a class="va" href="#surveys">See all</a>'):''}
+ <section><div class="sh4"><div><h2>Survey partners</h2><p>Pick a panel and answer a few questions.</p></div></div><div class="pg4">${sprov}</div></section>
+ <section><div class="sh4"><div><h2>Quick tasks</h2><p>Small rewards that reset every day.</p></div></div><div class="qt4"><div class="qt">${G('video',48)}<span><b>Watch a video</b><small>${vids} of 5 today · $0.03 each</small></span><button class="btn sm" data-act="video" ${vids>=5?'disabled':''}>${vids>=5?'Done':'Watch'}</button></div><div class="qt">${G('site',48)}<span><b>Visit a partner site</b><small>${sites} of 3 today · $0.02 each</small></span><button class="btn sm" data-act="site" ${sites>=3?'disabled':''}>${sites>=3?'Done':'Visit'}</button></div></div></section>
+ <div class="inv4"><div style="display:flex;align-items:center;gap:20px"><span class="pct">${DB.cfg.refPct}%</span><div><h3>Invite friends, earn forever</h3><p>You get ${DB.cfg.refPct}% of everything they earn. They get ${m(DB.cfg.bonus)} to start. Your code: <b>${esc(u.code)}</b></p></div></div><a class="btn" href="#referrals">Invite friends</a></div>`};
+
+/* Offers */
+V.offers=()=>{const w=U().w,q=oQ.trim().toLowerCase(),base=EI().filter(i=>i.kind!=='survey');let l=base.filter(i=>(oDev==='all'||PLAT(i).includes(oDev))&&(oCat==='all'||i.grp===oCat)&&(oProv==='all'||i.prov===oProv)&&(!q||(i.t+' '+i.prov+' '+i.d).toLowerCase().includes(q))&&(oChip==='all'||(oChip==='fast'&&i.mins<=15)||(oChip==='hot'&&i.hot)||(oChip==='big'&&i.pts>=2000)));
+ l.sort(ESORT[oSort]||ESORT.pop);l.sort((a,b)=>(w.credited[a.k]?1:0)-(w.credited[b.k]?1:0));
+ const nf=(oDev!=='all')+(oProv!=='all')+(oSort!=='pop'),cnt=g=>base.filter(i=>(g==='all'||i.grp===g)&&!w.credited[i.k]).length;
+ return`<div class="ph4"><div><h1>Offers</h1><p>Games, apps and sign-ups from our partners.${oProv!=='all'?` Showing <b style="color:var(--ink)">${esc(oProv)}</b>.`:''}</p></div></div>
+ <div class="tabs4" role="group" aria-label="Categories">${[['all','All','grid'],['game','Games','game'],['app','Apps','app'],['signup','Sign-ups','signup']].map(([k,n,ic])=>`<button data-act="ocat" data-v="${k}" aria-pressed="${oCat===k}">${I(ic,17)}${n}<span>${cnt(k)}</span></button>`).join('')}${[['fast','Under 15 min','clock'],['hot','Hot','fire'],['big','$2+','bolt']].map(([k,n,ic])=>`<button data-act="ochip" data-v="${oChip===k?'all':k}" aria-pressed="${oChip===k}">${I(ic,16)}${n}</button>`).join('')}</div>
+ <div class="tools4"><label class="srch">${I('search',18)}<input id="o-q" type="search" placeholder="Search offers" value="${esc(oQ)}" aria-label="Search offers" autocomplete="off"></label><button class="fb4" data-act="ofilters">${I('list',18)}<span class="hide-s">Filters</span>${nf||oProv!=='all'?`<span class="n">${nf||1}</span>`:''}</button></div>
+ ${l.length?`<div class="og4">${l.map(it=>oc4(it,w.credited[it.k])).join('')}</div>`:`<div class="sf">${emptyS('search','No offers match','Try a different search or clear the filters.','<button class="btn sec sm" data-act="oclear">Clear filters</button>')}</div>`}`};
+
+/* Surveys */
+V.surveys=()=>{const w=U().w;let l=EI().filter(i=>i.kind==='survey');const provs=[...new Set(l.map(i=>i.prov))];if(sProv!=='all')l=l.filter(i=>i.prov===sProv);l.sort(ESORT.best);l.sort((a,b)=>(w.credited[a.k]?1:0)-(w.credited[b.k]?1:0));
+ return`<div class="ph4"><div><h1>Surveys</h1><p>Share your opinion and get paid. If you don't qualify, you still get $0.01.</p></div></div>
+ <div class="pg4" style="margin-bottom:24px">${provs.map(p=>{const its=EI().filter(i=>i.prov===p&&i.kind==='survey');return ptile(p,`${its.filter(i=>!w.credited[i.k]).length} open`,cz(Math.max(0,...its.map(i=>i.pts))),`data-act="sprov" data-v="${esc(sProv===p?'all':p)}" aria-pressed="${sProv===p}"`)}).join('')}</div>
+ <div class="tabs4" role="group" aria-label="Partners">${[['all','All partners'],...provs.map(p=>[p,p])].map(([k,n])=>`<button data-act="sprov" data-v="${esc(k)}" aria-pressed="${sProv===k}">${n}</button>`).join('')}</div>
+ <div class="og4">${l.map(it=>oc4(it,w.credited[it.k])).join('')}</div>`};
+
+/* Cash out */
+V.cashout=()=>{const u=U(),w=u.w,paid=withdrawn(w);
+ return`<div class="ph4"><div><h1>Cash out</h1><p>Pick where your money goes. Minimum $${DB.cfg.minW}.</p></div></div>
+ <div class="cb4">${balBan(u,'Available to withdraw')}<div class="cinfo"><h3 style="font-size:18px">Your payouts</h3><div><span>Pending rewards</span><b class="am">${m(pendingPts(w))}</b></div><div><span>Cashed out so far</span><b>$${paid.toFixed(2)}</b></div><div><span>Lifetime earned</span><b>${m(w.life)}</b></div><div><span>Email verified</span><b class="${u.verified?'em':'am'}">${u.verified?'Yes':'Not yet'}</b></div></div></div>
+ ${mgrp().map(([g,sub,ms])=>`<section><div class="sh4"><div><h2>${g}</h2><p>${sub}</p></div></div><div class="cm4g">${ms.map(x=>{const c=MCOL[x.id]||['#2d3147','#fff'];return`<button class="cm4" style="--c:${c[0]};--tc:${c[1]}" data-act="cashm" data-v="${x.id}"><span class="go">${I('arrow',16)}</span><span class="sy">${x.mk}</span><span><b>${x.n}</b><small>From $${x.min()} · ${x.fee?'$'+x.fee.toFixed(2)+' fee':'No fee'}</small><small>${x.eta}</small></span></button>`}).join('')}</div></section>`).join('')}
+ <section><div class="sh4"><div><h2>Recent cashouts</h2></div></div><div class="sf" id="wdlist">${wdList(w,6)}</div></section>`};
+
+/* Landing */
+function landing(){const items=EI(),tot=items.reduce((a,i)=>a+i.pts,0),top=items.filter(i=>!i.req).sort((a,b)=>b.pts-a.pts).slice(0,10);
+ const grp=(f)=>{const l=items.filter(f);return[l.length,cz(Math.max(0,...l.map(i=>i.pts)))]};
+ const [gN,gT]=grp(i=>i.kind==='game'),[sN,sT]=grp(i=>i.kind==='survey'),[aN,aT]=grp(i=>i.kind==='app'),[uN,uT]=grp(i=>i.grp==='signup');
+ const way=(nm,c,mk,n,t,sub)=>`<a class="pt4" style="--c:${c}" href="#join" data-scroll="join"><span class="mk">${mk}</span><span class="up">Up to ${t}</span><span><b>${nm}</b><small>${n} open now · ${sub}</small></span><span class="gl" aria-hidden="true">${mk}</span></a>`;
+ return`<header class="lh"><div class="in"><a href="#welcome">${wordmark(32)}</a><nav><a href="#how" data-scroll="how">How it works</a><a href="#ways" data-scroll="ways">Ways to earn</a><a href="#payouts" data-scroll="payouts">Cash out</a><a href="#faq" data-scroll="faq">FAQ</a></nav><div class="r">${U()?`<a class="btn" href="#earn">Open app ${I('arrow',16)}</a>`:`<a class="btn sec hide-s" href="#login">Log in</a><a class="btn" href="#join" data-scroll="join">Join free</a>`}</div></div></header>
+ <section class="lhero" id="join"><div class="lw2"><div>
+  <span class="kick2"><b>FREE</b>Cash out from $${DB.cfg.minW} in crypto, PayPal or gift cards</span>
+  <h1>Get <em>paid</em> to play, test and share.</h1>
+  <p class="lead">Play new games, try apps and answer quick surveys. Every finished task adds real dollars to your balance, ready to cash out the same day.</p>
+  <div class="ctas"><a class="btn lg" href="#signup">Start earning ${I('arrow',18)}</a><button class="btn sec lg" data-act="demo">Try the demo</button></div>
+  <div class="paysw"><small>CASH OUT TO</small>${METHODS.map(x=>`<span><i style="color:${x.col}">${x.mk}</i>${esc(x.n.replace(' gift card',''))}</span>`).join('')}</div>
+  <div class="facts4"><div><b>${cz(tot)}</b><span>In rewards open now</span></div><div><b>$0</b><span>To join, ever</span></div><div><b>$${DB.cfg.minW}</b><span>Minimum cash out</span></div></div></div>
+  <div class="sucard"><div class="sutabs"><button data-act="ltab" data-v="signup" aria-pressed="${lTab==='signup'}">Create account</button><button data-act="ltab" data-v="demo" aria-pressed="${lTab==='demo'}">Try the demo</button></div>
+  ${lTab==='signup'?`<h2>Join <b>Cashmint</b></h2><p class="sub">Free, takes 30 seconds.</p>${authErr?errBox():''}<form id="f-signup" novalidate><div class="fld iic">${I('user',18)}<input id="su-name" placeholder="Full name" autocomplete="name" aria-label="Full name"></div><div class="fld iic">${I('mail',18)}<input id="su-email" type="email" placeholder="Email address" autocomplete="email" aria-label="Email address"></div><div class="fld iic">${I('lock',18)}<input id="su-pass" type="password" placeholder="Password" autocomplete="new-password" aria-label="Password"><div class="meter" id="meter"><i></i><i></i><i></i><i></i></div><span class="hint" id="mtext" hidden></span></div><div class="fld iic">${I('gift',18)}<input id="su-ref" placeholder="Referral code (optional)" autocapitalize="characters" aria-label="Referral code"></div><label class="chk"><input type="checkbox" id="su-terms"><span>I'm 18+ and agree to the Terms and Privacy Policy.</span></label><button class="btn lg full">Create free account</button></form><p style="text-align:center;margin-top:16px;color:var(--mut);font-size:14.5px">Already a member? <a class="lnk" href="#login">Log in</a></p>`
+  :`<h2>Try the <b>demo</b></h2><p class="sub">A full account with a live balance, offers and cashouts. No real money moves.</p><div class="cinfo" style="margin-bottom:18px;background:var(--bg2)"><div><span>Demo balance</span><b>${m(DB.users['demo@cashmint.app']?.w.bal||0)}</b></div></div><button class="btn lg full" data-act="demo">Open demo account</button>`}</div></div></section>
+ <section class="lsec4"><div class="lw2"><div class="hd4"><h2>Open right now</h2><p>Real offers from the catalog. Rewards and time are shown before you start.</p></div><div class="fs4" style="margin:0;padding-inline:0">${top.map(it=>oc4(it,0,'data-act="go" data-v="signup"')).join('')}</div></div></section>
+ <section class="lsec4" id="how"><div class="lw2"><div class="hd4"><h2>Your first payout in three steps</h2></div><div class="how4"><div><span class="n">01</span><b>Join for free</b><p>Create an account and verify your email. A friend's code adds ${m(DB.cfg.bonus)} to start.</p></div><div><span class="n">02</span><b>Pick a task</b><p>Games, apps, surveys and sign-ups. Every task shows its reward and time up front.</p></div><div><span class="n">03</span><b>Cash out from $${DB.cfg.minW}</b><p>PayPal, crypto or gift cards. Follow every payout from requested to paid.</p></div></div></div></section>
+ <section class="lsec4" id="ways"><div class="lw2"><div class="hd4"><h2>Ways to earn</h2><p>Partners pay us when you try their games, apps and surveys. We pass the reward to you.</p></div><div class="way4">${way('Games','#e8621f','G',gN,gT,'hit milestones')}${way('Surveys','#3d5cff','S',sN,sT,'share your opinion')}${way('Apps','#8447f0','A',aN,aT,'install and try')}${way('Sign-ups','#0e9c8f','U',uN,uT,'join new services')}</div></div></section>
+ <section class="lsec4" id="payouts"><div class="lw2"><div class="hd4"><h2>Cash out your way</h2><p>No points to convert. Your balance is in dollars from the start.</p></div><div class="cm4g">${METHODS.map(x=>{const c=MCOL[x.id]||['#2d3147','#fff'];return`<a class="cm4" style="--c:${c[0]};--tc:${c[1]}" href="#join" data-scroll="join"><span class="sy">${x.mk}</span><span><b>${x.n}</b><small>From $${x.min()} · ${x.eta.toLowerCase()}</small></span></a>`}).join('')}</div></div></section>
+ <section class="lsec4"><div class="lw2"><div class="cta4"><div><h2>Fresh cash, every day.</h2><p>Check in daily, finish a task or two, and watch your balance grow toward your first payout.</p><a class="btn lg" href="#signup">Create free account ${I('arrow',18)}</a></div><div class="art4">${mintArt()}</div></div></div></section>
+ <section class="lsec4" id="faq"><div class="lw2"><div class="hd4"><h2>Questions</h2></div><div class="sf" style="padding:0 22px"><div class="faq">${HELP.flatMap(g=>g[3]).slice(0,6).map(q=>`<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join('')}</div></div></div></section>
+ <footer class="ft4"><div class="lw2"><div>${wordmark(28)}<p style="margin-top:10px">Demo build. Offers are sample data and no real money moves.</p></div><div class="lk"><a href="#login">Log in</a><a href="#signup">Sign up</a><span>support@cashmint.app</span></div></div></footer>`}
 
 render();
 
