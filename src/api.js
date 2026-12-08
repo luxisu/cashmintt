@@ -47,7 +47,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -67,9 +67,10 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
+  try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)').run();
   schemaReady = true;
@@ -138,15 +139,34 @@ async function newSession(db, userId) {
 }
 
 const deviceOf = (req) => { const d = cookies(req).cm_d || ''; return /^[a-f0-9]{32}$/.test(d) ? d : ''; };
+const fpOf = (req) => { const d = cookies(req).cm_f || ''; return /^[a-f0-9]{32}$/.test(d) ? d : ''; };
+// A home network: the IPv4 address, or the first 64 bits of an IPv6 address (one household/phone gets a whole /64).
+const netOf = (ip) => { ip = String(ip || '').trim(); if (!ip.includes(':')) return ip; const parts = ip.split('::'); const head = parts[0].split(':').filter(Boolean); const tail = parts.length > 1 ? parts[1].split(':').filter(Boolean) : []; const full = parts.length > 1 ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head; return full.slice(0, 4).map((x) => parseInt(x || '0', 16).toString(16)).join(':') + '::/64'; };
 async function recordLogin(db, req, userId, ip, country, kind) {
-  await db.prepare('INSERT INTO logins(user_id, ip, device, country, ua, kind, created_at) VALUES(?,?,?,?,?,?,?)').bind(userId, ip, deviceOf(req), country, clip(req.headers.get('user-agent'), 200), kind, now()).run();
+  await db.prepare('INSERT INTO logins(user_id, ip, device, country, ua, kind, created_at, fp) VALUES(?,?,?,?,?,?,?,?)').bind(userId, ip, deviceOf(req), country, clip(req.headers.get('user-agent'), 200), kind, now(), fpOf(req)).run();
 }
+// Same browser, same payout address, or the same device fingerprint seen on a shared network.
+const strongLink = (x) => x.why.includes('device') || x.why.includes('payout') || (x.why.includes('fingerprint') && x.why.includes('network'));
+// Marks a newer account that shares a device, device fingerprint or payout address with an older account.
+async function linkCheck(env, db, userId) {
+  const u = await db.prepare('SELECT id, email, created_at, linked_to, link_ok FROM users WHERE id = ?').bind(userId).first();
+  if (!u || u.linked_to || u.link_ok || isAdmin(env, u)) return u && u.linked_to;
+  const strong = (await linkedAccounts(db, userId)).filter(strongLink);
+  let older = null;
+  for (const x of strong) { const o = await db.prepare('SELECT id, created_at FROM users WHERE id = ?').bind(x.id).first(); if (o && (o.created_at < u.created_at || (o.created_at === u.created_at && o.id < u.id)) && (!older || o.created_at < older.created_at)) older = { ...o, why: x.why }; }
+  if (!older) return null;
+  await db.prepare('UPDATE users SET linked_to = ? WHERE id = ?').bind(older.id, userId).run();
+  await riskEvent(db, userId, 'linked', 'Alt account: shares a ' + older.why.filter((w) => w !== 'network').join(' and ') + ' with older account #' + older.id);
+  return older.id;
+}
+const ALT_MSG = 'This account is linked to another Cashmint account. Only one account per person is allowed, so offers and cash outs are turned off. Contact support if this is a mistake.';
 // Other accounts that share a network, a browser/device, or a payout address with this one.
 async function linkedAccounts(db, userId) {
   const rows = (await db.prepare(`
     SELECT DISTINCT l2.user_id AS id, 'network' AS why FROM logins l1 JOIN logins l2 ON l2.ip = l1.ip AND l2.user_id != l1.user_id WHERE l1.user_id = ?1 AND l1.ip != ''
     UNION SELECT DISTINCT u2.id, 'network' FROM users u1 JOIN users u2 ON u2.signup_ip = u1.signup_ip AND u2.id != u1.id WHERE u1.id = ?1 AND u1.signup_ip != ''
     UNION SELECT DISTINCT l2.user_id, 'device' FROM logins l1 JOIN logins l2 ON l2.device = l1.device AND l2.user_id != l1.user_id WHERE l1.user_id = ?1 AND l1.device != ''
+    UNION SELECT DISTINCT l2.user_id, 'fingerprint' FROM logins l1 JOIN logins l2 ON l2.fp = l1.fp AND l2.user_id != l1.user_id WHERE l1.user_id = ?1 AND l1.fp != ''
     UNION SELECT DISTINCT c2.user_id, 'payout' FROM cashouts c1 JOIN cashouts c2 ON lower(c2.dest) = lower(c1.dest) AND c2.user_id != c1.user_id WHERE c1.user_id = ?1 AND c1.status != 'cancelled' AND c2.status != 'cancelled'`).bind(userId).all()).results || [];
   const by = {};
   for (const r of rows) (by[r.id] = by[r.id] || new Set()).add(r.why);
@@ -285,12 +305,13 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, linked: !!(u.linked_to && !u.link_ok && !u.trusted && !isAdmin(env, u)), admin: isAdmin(env, u) });
 
 async function signupLimited(db, s, ip) {
-  if (!ip) return false;
-  const n = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE signup_ip = ? AND created_at > ?').bind(ip, now() - DAY).first()).n;
-  return n >= s.max_signups_per_ip;
+  if (!ip || !(s.net_signups > 0)) return false;
+  const net = netOf(ip);
+  const n = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE (signup_net = ? OR (signup_net IS NULL AND signup_ip = ?)) AND created_at > ?').bind(net, ip, now() - Math.max(1, s.net_window_days) * DAY).first()).n;
+  return n >= s.net_signups;
 }
 /* ---------- security: VPN / data-center detection, risk log, auto-freeze ---------- */
 // Networks that belong to hosting companies, clouds, VPNs and relays rather than home or mobile internet.
@@ -322,8 +343,8 @@ async function riskEvent(db, userId, kind, detail) {
 const riskCount = async (db, userId, kind, since) => (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND kind = ? AND created_at > ?').bind(userId, kind, now() - since).first()).n;
 async function autoFreeze(db, s, userId, reason) {
   if (!s.auto_freeze) return false;
-  const u = await db.prepare('SELECT trusted, frozen, banned FROM users WHERE id = ?').bind(userId).first();
-  if (!u || u.trusted || u.frozen || u.banned) return false;
+  const u = await db.prepare('SELECT trusted, frozen, banned, email FROM users WHERE id = ?').bind(userId).first();
+  if (!u || u.trusted || u.frozen || u.banned || (ADMIN_LIST && ADMIN_LIST.includes(String(u.email).toLowerCase()))) return false;
   await db.prepare('UPDATE users SET frozen = 1, frozen_note = ? WHERE id = ?').bind(clip('Auto: ' + reason, 200), userId).run();
   await riskEvent(db, userId, 'auto_freeze', reason);
   await notify(db, userId, 'frozen', 'Your withdrawals are frozen', "We're doing a quick security check. Contact support and we'll get you sorted.");
@@ -333,6 +354,7 @@ const VPN_MSG = (what) => 'Turn off your VPN, proxy or iCloud Private Relay to '
 // Checks before opening an offer, an offer wall or cashing out. Returns an error message, or '' when it's fine.
 async function guard(env, db, s, request, u, ip, country, what) {
   const label = what === 'cashout' ? 'cash out' : 'open offers';
+  if (s.block_alts && !isAdmin(env, u) && !u.trusted && !u.link_ok && (u.linked_to || (await linkCheck(env, db, u.id)))) return ALT_MSG;
   if (s.block_vpn) {
     const n = await netCheck(env, db, request, ip);
     if (n.vpn) {
@@ -353,13 +375,13 @@ async function guard(env, db, s, request, u, ip, country, what) {
 async function deviceTaken(env, db, device) {
   if (!device) return false;
   const rows = (await db.prepare('SELECT DISTINCT u.id, u.email FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ? LIMIT 20').bind(device).all()).results || [];
-  return rows.some((r) => !isAdmin(env, r));
+  return rows.length > 0;
 }
 const DEVICE_MSG = 'It looks like you already have a Cashmint account on this device. Log in to that account instead. Only one account per person is allowed.';
 // Strong fraud signs checked after a reward lands or before a cash out.
 async function reviewUser(env, db, s, userId, when) {
-  const u = await db.prepare('SELECT id, created_at, trusted, frozen FROM users WHERE id = ?').bind(userId).first();
-  if (!u || u.trusted || u.frozen) return;
+  const u = await db.prepare('SELECT id, email, created_at, trusted, frozen FROM users WHERE id = ?').bind(userId).first();
+  if (!u || u.trusted || u.frozen || isAdmin(env, u)) return;
   if (s.fast_earn_cents > 0 && now() - u.created_at < DAY) {
     const e = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND kind = 'offer' AND status IN ('approved','pending')").bind(userId).first()).n;
     if (e >= s.fast_earn_cents) { await riskEvent(db, userId, 'fast', usd(e) + ' earned in the first day'); return autoFreeze(db, s, userId, usd(e) + ' earned within 24 hours of signing up'); }
@@ -367,8 +389,8 @@ async function reviewUser(env, db, s, userId, when) {
   const rev = (await db.prepare("SELECT COUNT(*) AS n FROM tx WHERE user_id = ? AND kind = 'offer' AND status = 'reversed' AND created_at > ?").bind(userId, now() - 30 * DAY).first()).n;
   if (rev >= 2) { await riskEvent(db, userId, 'reversals', rev + ' rewards reversed by partners in 30 days'); return autoFreeze(db, s, userId, rev + ' rewards reversed by partners in 30 days'); }
   if (when === 'cashout') {
-    const linked = (await linkedAccounts(db, userId)).filter((x) => !isAdmin(env, x) && (x.why.includes('device') || x.why.includes('payout')));
-    if (linked.length) { const l = linked[0]; await riskEvent(db, userId, 'linked', 'Shares a ' + (l.why.includes('device') ? 'device' : 'payout address') + ' with #' + l.id); return autoFreeze(db, s, userId, 'Shares a ' + (l.why.includes('device') ? 'device' : 'payout address') + ' with account #' + l.id + ' (' + l.name + ')'); }
+    const linked = (await linkedAccounts(db, userId)).filter(strongLink);
+    if (linked.length) { const l = linked[0], what = l.why.includes('device') ? 'device' : l.why.includes('fingerprint') ? 'device fingerprint' : 'payout address'; await riskEvent(db, userId, 'linked', 'Shares a ' + what + ' with #' + l.id); return autoFreeze(db, s, userId, 'Shares a ' + what + ' with account #' + l.id + ' (' + l.name + ')'); }
   }
 }
 
@@ -376,7 +398,7 @@ async function createUser(db, s, { name, email, pass, salt, referrerId, ip, coun
   let code = '';
   for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await referrerByCode(db, code))) break; code = ''; }
   if (!code) code = rand(4).toUpperCase();
-  const u = await db.prepare('INSERT INTO users(email, name, pass, salt, ref_code, referred_by, signup_ip, last_ip, country, created_at, google_sub) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(email, name, pass, salt, code, referrerId || null, ip, ip, country, now(), googleSub || null).first();
+  const u = await db.prepare('INSERT INTO users(email, name, pass, salt, ref_code, referred_by, signup_ip, last_ip, country, created_at, google_sub, signup_net) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(email, name, pass, salt, code, referrerId || null, ip, ip, country, now(), googleSub || null, netOf(ip)).first();
   if (s.signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.signup_bonus, source: 'signup', extId: 'u:' + u.id, label: 'Welcome bonus' });
   if (referrerId && s.ref_signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.ref_signup_bonus, source: 'refsignup', extId: 'u:' + u.id, label: 'Referral sign-up bonus' });
   return u.id;
@@ -417,7 +439,7 @@ async function googleCallback(env, db, req, ip, country) {
     if (u) await db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(sub, u.id).run();
   }
   if (!u) {
-    if (await signupLimited(db, s, ip)) return bad('Too many accounts were created from this network today. Try again tomorrow.');
+    if (!isAdmin(env, { email }) && (await signupLimited(db, s, ip))) return bad('An account was already created from this network recently. Only one account per person is allowed. If someone in your home already uses Cashmint, contact support.');
     if (s.one_per_device && !isAdmin(env, { email }) && (await deviceTaken(env, db, deviceOf(req)))) return bad(DEVICE_MSG);
     const referrer = ref ? await referrerByCode(db, ref) : null;
     const name = clip(c.name || c.given_name || email.split('@')[0], 60);
@@ -427,6 +449,7 @@ async function googleCallback(env, db, req, ip, country) {
   if (u.banned) return bad('This account has been suspended. Contact support.');
   await db.prepare('UPDATE users SET last_ip = ? WHERE id = ?').bind(ip, u.id).run();
   await recordLogin(db, req, u.id, ip, country, 'google');
+  await linkCheck(env, db, u.id);
   const t = await newSession(db, u.id);
   return redirectTo('/#earn', [clear, sessCookie(t, 30 * 86400)]);
 }
@@ -587,8 +610,10 @@ export async function scheduled(env) {
 }
 
 /* ---------- router ---------- */
+let ADMIN_LIST = null;
 export async function onRequest({ request, env, params }) {
   const db = env.DB;
+  ADMIN_LIST = String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   if (!db) return fail('The database is not connected yet. In Cloudflare, add a D1 binding named DB to this Pages project, then redeploy.', 503);
   try {
     await ensureSchema(db);
@@ -661,13 +686,14 @@ export async function onRequest({ request, env, params }) {
       if (s.block_disposable && disposable(email)) return fail('Please use a permanent email address, not a temporary inbox.');
       if (!(await turnstileOk(env, body.turnstile, ip))) return fail('Please complete the security check and try again.');
       if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail('An account with this email already exists. Log in instead.');
-      if (await signupLimited(db, s, ip)) return fail('Too many accounts were created from this network today. Try again tomorrow.', 429);
+      if (!isAdmin(env, { email }) && (await signupLimited(db, s, ip))) return fail('An account was already created from this network recently. Only one account per person is allowed. If someone in your home already uses Cashmint, contact support.', 429);
       if (s.one_per_device && !isAdmin(env, { email }) && (await deviceTaken(env, db, deviceOf(request)))) return fail(DEVICE_MSG, 409);
       let referrer = null;
       if (ref) { referrer = await referrerByCode(db, ref); if (!referrer) return fail('That referral code does not exist.'); }
       const salt = rand(16), pass = await hashPw(pw, salt);
       const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: referrer && referrer.id, ip, country }) };
       await recordLogin(db, request, u.id, ip, country, 'signup');
+      await linkCheck(env, db, u.id);
       const t = await newSession(db, u.id);
       const me = await db.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first();
       return json({ user: publicUser(env, me) }, 200, { 'set-cookie': sessCookie(t, 30 * 86400) });
@@ -684,6 +710,7 @@ export async function onRequest({ request, env, params }) {
       if (u.banned) return fail('This account has been suspended. Contact support.', 403);
       await db.prepare('UPDATE users SET fails = 0, locked_until = 0, last_ip = ? WHERE id = ?').bind(ip, u.id).run();
       await recordLogin(db, request, u.id, ip, country, 'login');
+      await linkCheck(env, db, u.id);
       const t = await newSession(db, u.id);
       return json({ user: publicUser(env, u) }, 200, { 'set-cookie': sessCookie(t, 30 * 86400) });
     }
@@ -700,6 +727,8 @@ export async function onRequest({ request, env, params }) {
 
     if (path === '/me' && M === 'GET') {
       await touch(db, u);
+      { const dv = deviceOf(request), f = fpOf(request);
+        if ((dv || f) && !(await db.prepare('SELECT 1 FROM logins WHERE user_id = ? AND COALESCE(device,\'\') = ? AND COALESCE(fp,\'\') = ? LIMIT 1').bind(u.id, dv, f).first())) { await recordLogin(db, request, u.id, ip, country, 'seen'); await linkCheck(env, db, u.id); } }
       await releasePending(db, s, u.id);
       u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first();
       const pend = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND status = 'pending' AND kind != 'cashout'").bind(u.id).first()).n;
@@ -1013,13 +1042,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
         for (const r of rows) { r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
         return json({ rows });
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -1046,6 +1075,12 @@ export async function onRequest({ request, env, params }) {
             db.prepare('DELETE FROM notes WHERE user_id = ?').bind(id),
             db.prepare('UPDATE users SET balance = 0, lifetime = 0, ref_earned = 0 WHERE id = ?').bind(id),
           ]);
+          return json({ ok: true });
+        }
+        if (body.action === 'allowalt' || body.action === 'blockalt') {
+          const ok = body.action === 'allowalt';
+          await db.prepare('UPDATE users SET link_ok = ?, linked_to = ? WHERE id = ?').bind(ok ? 1 : 0, null, id).run();
+          if (!ok) await linkCheck(env, db, id);
           return json({ ok: true });
         }
         if (body.action === 'freeze' || body.action === 'unfreeze') {
