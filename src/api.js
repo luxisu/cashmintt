@@ -24,6 +24,10 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS logins_ip ON logins(ip)`,
   `CREATE INDEX IF NOT EXISTS logins_device ON logins(device)`,
   `CREATE INDEX IF NOT EXISTS cashouts_dest ON cashouts(dest)`,
+  `CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS support(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, from_admin INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, id)`,
 ];
 
 const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon' };
@@ -46,7 +50,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -124,6 +128,11 @@ async function turnstileOk(env, token, ip) {
   } catch (e) { return false; }
 }
 const ipMatch = (ip, list) => String(list || '').split(/[\s,]+/).filter(Boolean).some((x) => (x.endsWith('*') || x.endsWith('.') ? ip.startsWith(x.replace(/\*$/, '')) : ip === x));
+
+const LINK = /(https?:\/\/|www\.|discord\.gg|t\.me\/|\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|me|ly|co|app|site|link|info|biz|ru|tk)\b)/i;
+const ONLINE_MS = 3 * 6e4;
+async function touch(db, u) { if (now() - (u.last_seen || 0) > 6e4) await db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').bind(now(), u.id).run(); }
+const onlineCount = async (db) => Math.max(1, (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ? AND banned = 0').bind(now() - ONLINE_MS).first()).n);
 
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
@@ -358,6 +367,7 @@ export async function onRequest({ request, env, params }) {
     if (u.banned) return fail('This account has been suspended. Contact support.', 403);
 
     if (path === '/me' && M === 'GET') {
+      await touch(db, u);
       await releasePending(db, s, u.id);
       u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first();
       const pend = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND status = 'pending' AND kind != 'cashout'").bind(u.id).first()).n;
@@ -365,6 +375,47 @@ export async function onRequest({ request, env, params }) {
       const days = ((await db.prepare('SELECT day FROM daily WHERE user_id = ? ORDER BY day DESC LIMIT 60').bind(u.id).all()).results || []).map((r) => r.day);
       let streak = 0; { const d = new Date(); if (!claimed) d.setUTCDate(d.getUTCDate() - 1); while (days.includes(d.toISOString().slice(0, 10))) { streak++; d.setUTCDate(d.getUTCDate() - 1); } }
       return json({ user: { ...publicUser(env, u), pending: pend }, daily: { claimed, streak } });
+    }
+    if (path === '/chat' && M === 'GET') {
+      await touch(db, u);
+      const after = Math.max(0, parseInt(new URL(request.url).searchParams.get('after') || '0', 10) || 0);
+      const rows = after
+        ? (await db.prepare('SELECT id, user_id, name, body, created_at FROM chat WHERE id > ? AND deleted = 0 ORDER BY id LIMIT 100').bind(after).all()).results || []
+        : ((await db.prepare('SELECT id, user_id, name, body, created_at FROM chat WHERE deleted = 0 ORDER BY id DESC LIMIT 60').all()).results || []).reverse();
+      const removed = ((await db.prepare('SELECT id FROM chat WHERE deleted = 1 AND created_at > ?').bind(now() - 6 * 36e5).all()).results || []).map((r) => r.id);
+      const sup = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).first()).n;
+      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: r.name, t: r.body, at: r.created_at })), removed, support_unread: sup });
+    }
+    if (path === '/chat' && M === 'POST') {
+      const t = clip(String(body.body || '').replace(/\s+/g, ' '), 300);
+      if (!t) return fail('Write a message first.');
+      if (LINK.test(t) && !isAdmin(env, u)) return fail('Links aren\'t allowed in chat.');
+      const last = await db.prepare('SELECT created_at FROM chat WHERE user_id = ? ORDER BY id DESC LIMIT 1').bind(u.id).first();
+      if (last && now() - last.created_at < 4000) return fail('You\'re sending messages too fast. Wait a few seconds.', 429);
+      const recent = (await db.prepare('SELECT COUNT(*) AS n FROM chat WHERE user_id = ? AND created_at > ?').bind(u.id, now() - 10 * 6e4).first()).n;
+      if (recent >= 20 && !isAdmin(env, u)) return fail('You\'ve sent a lot of messages. Take a short break.', 429);
+      const r = await db.prepare('INSERT INTO chat(user_id, name, body, created_at) VALUES(?,?,?,?) RETURNING id').bind(u.id, isAdmin(env, u) ? 'Cashmint Team' : shortName(u.name), t, now()).first();
+      return json({ ok: true, id: r.id });
+    }
+    if (/^\/chat\/\d+\/delete$/.test(path) && M === 'POST') {
+      if (!isAdmin(env, u)) return fail('Admins only.', 403);
+      await db.prepare('UPDATE chat SET deleted = 1 WHERE id = ?').bind(+path.split('/')[2]).run();
+      return json({ ok: true });
+    }
+    if (path === '/support' && M === 'GET') {
+      const rows = ((await db.prepare('SELECT id, from_admin, body, created_at FROM support WHERE user_id = ? ORDER BY id DESC LIMIT 100').bind(u.id).all()).results || []).reverse();
+      await db.prepare('UPDATE support SET seen = 1 WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).run();
+      return json({ messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
+    }
+    if (path === '/support' && M === 'POST') {
+      const t = clip(body.body, 1000);
+      if (!t) return fail('Write a message first.');
+      const last = await db.prepare('SELECT created_at FROM support WHERE user_id = ? AND from_admin = 0 ORDER BY id DESC LIMIT 1').bind(u.id).first();
+      if (last && now() - last.created_at < 2000) return fail('Wait a moment before sending again.', 429);
+      const day = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 0 AND created_at > ?').bind(u.id, now() - DAY).first()).n;
+      if (day >= 60) return fail('You\'ve sent a lot of messages today. We\'ll reply soon.', 429);
+      await db.prepare('INSERT INTO support(user_id, from_admin, body, created_at) VALUES(?, 0, ?, ?)').bind(u.id, t, now()).run();
+      return json({ ok: true });
     }
     if (path === '/daily' && M === 'POST') {
       if (!(s.daily_bonus > 0)) return fail('The daily bonus is turned off right now.');
@@ -451,6 +502,7 @@ export async function onRequest({ request, env, params }) {
           paid: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status = 'paid'"),
           earned30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'approved' AND created_at > ?", now() - 30 * DAY),
           walls: await q('SELECT COUNT(*) AS n FROM walls WHERE enabled = 1'),
+          support: await q('SELECT COUNT(DISTINCT user_id) AS n FROM support WHERE from_admin = 0 AND seen = 0'),
         });
       }
       if (a === 'cashouts' && M === 'GET') {
@@ -543,6 +595,27 @@ export async function onRequest({ request, env, params }) {
           stmts.push(db.prepare('INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(k, String(v)));
         }
         if (stmts.length) await db.batch(stmts);
+        return json({ ok: true });
+      }
+      if (a === 'support' && M === 'GET') {
+        const rows = (await db.prepare(`SELECT t.user_id, t.last_id, t.last_at, t.unread, u.name, u.email, u.banned, l.body AS last_body, l.from_admin AS last_admin
+          FROM (SELECT user_id, MAX(id) AS last_id, MAX(created_at) AS last_at, SUM(CASE WHEN from_admin = 0 AND seen = 0 THEN 1 ELSE 0 END) AS unread FROM support GROUP BY user_id) t
+          JOIN users u ON u.id = t.user_id JOIN support l ON l.id = t.last_id ORDER BY t.unread > 0 DESC, t.last_at DESC LIMIT 100`).all()).results || [];
+        return json({ rows });
+      }
+      if (/^support\/\d+$/.test(a) && M === 'GET') {
+        const id = +a.split('/')[1];
+        const user = await db.prepare('SELECT id, name, email, balance, lifetime, banned, created_at FROM users WHERE id = ?').bind(id).first();
+        if (!user) return fail('Member not found', 404);
+        const rows = ((await db.prepare('SELECT id, from_admin, body, created_at FROM support WHERE user_id = ? ORDER BY id DESC LIMIT 200').bind(id).all()).results || []).reverse();
+        await db.prepare('UPDATE support SET seen = 1 WHERE user_id = ? AND from_admin = 0 AND seen = 0').bind(id).run();
+        return json({ user, messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
+      }
+      if (/^support\/\d+$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1], t = clip(body.body, 2000);
+        if (!t) return fail('Write a reply first.');
+        if (!(await db.prepare('SELECT 1 FROM users WHERE id = ?').bind(id).first())) return fail('Member not found', 404);
+        await db.prepare('INSERT INTO support(user_id, from_admin, body, created_at) VALUES(?, 1, ?, ?)').bind(id, t, now()).run();
         return json({ ok: true });
       }
       if (a === 'postbacks' && M === 'GET') {

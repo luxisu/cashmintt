@@ -1250,3 +1250,15 @@ h1,h2,h3{font-weight:800;letter-spacing:-.03em}
 .cou{grid-template-columns:30px minmax(0,1fr) auto}
 .tsbox:not(:empty){margin:4px 0 14px;min-height:65px}
 .rd{color:var(--rd)}
+/* chat on the live site */
+.cteam{display:block;width:30px;height:30px;flex:none}
+.cteam svg{display:block}
+.cdel{color:var(--rd);font-weight:700;font-size:inherit}
+.cn .tag{vertical-align:middle;margin-left:4px}
+.supg{display:grid;gap:14px}
+@media(min-width:900px){.supg{grid-template-columns:minmax(0,340px) minmax(0,1fr)}}
+.supl{max-height:620px;overflow-y:auto}
+.supl .lst>button.cur{background:var(--bg2)}
+.supth{display:flex;flex-direction:column;height:620px;overflow:hidden}
+.supth .cp-body{flex:1}
+.supth .cp-comp{border-radius:0 0 20px 20px}
