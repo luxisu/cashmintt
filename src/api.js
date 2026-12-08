@@ -51,7 +51,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -150,6 +150,13 @@ const LINK = /(https?:\/\/|www\.|discord\.gg|t\.me\/|\b[a-z0-9-]+\.(com|net|org|
 const ONLINE_MS = 3 * 6e4;
 async function touch(db, u) { if (now() - (u.last_seen || 0) > 6e4) await db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').bind(now(), u.id).run(); }
 const onlineCount = async (db) => Math.max(1, (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ? AND banned = 0').bind(now() - ONLINE_MS).first()).n);
+
+async function sigOk(secret, message, header) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
+  const hexSig = [...mac].map((b) => b.toString(16).padStart(2, '0')).join(''), b64 = btoa(String.fromCharCode(...mac));
+  return String(header).split(/[,\s]+/).map((x) => x.replace(/^(sha256=|v1=)/, '')).some((x) => safeEq(x.toLowerCase(), hexSig) || safeEq(x, b64));
+}
 
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
@@ -284,11 +291,22 @@ async function postback(db, req, slug, ip) {
   if (!wall) { await log('unknown wall'); return new Response('unknown wall', { status: 404 }); }
   if (!safeEq(pick('secret', 'key', 'token'), wall.secret)) { await log('bad secret'); return new Response('forbidden', { status: 403 }); }
   if (wall.ips && !ipMatch(ip, wall.ips)) { await log('blocked: ip ' + ip + ' not on the allowed list'); return new Response('forbidden', { status: 403 }); }
+  if (wall.sign_secret) {
+    let sigH = '', tsH = '';
+    req.headers.forEach((v, k) => { if (/-signature$/i.test(k) || k === 'signature') sigH = v; if (/-timestamp$/i.test(k)) tsH = v; });
+    if (!sigH || !(await sigOk(wall.sign_secret, tsH ? tsH + '.' + bodyText : bodyText, sigH))) { await log('bad signature'); return new Response('bad signature', { status: 401 }); }
+  }
   const uid = parseInt(pick('uid', 'user_id', 'userId', 'userid', 'user', 'subid', 'sub_id', 'sub1', 's1', 'external_user_id', 'externalUserId', 'player_id', 'member_id'), 10);
-  const txid = pick('tx', 'transaction_id', 'transactionId', 'trans_id', 'txid', 'tid', 'oid', 'conversion_id', 'conversionId', 'id', 'click_id', 'event_id');
-  const amt = parseFloat(pick('amount', 'reward', 'reward_amount', 'rewardAmount', 'user_reward', 'payout', 'points', 'currency', 'currency_amount', 'value', 'coins'));
+  let txid = pick('tx', 'transaction_id', 'transactionId', 'trans_id', 'txid', 'tid', 'oid');
+  if (!txid) {
+    // One conversion can pay out in several steps, so the step is part of the reward's identity.
+    const base = pick('completion_id', 'conversion_id', 'conversionId'), step = pick('step_id', 'stepId', 'goal_id');
+    txid = base ? base + (step ? ':' + step : '') : pick('event_id', 'id', 'click_id');
+  }
+  const amt = parseFloat(pick('amount', 'reward', 'reward_amount', 'rewardAmount', 'user_reward', 'payout_cents', 'completion_payout_cents', 'payout', 'points', 'currency_amount', 'value', 'coins'));
   const status = pick('status', 'state', 'event', 'type').toLowerCase();
-  const offer = clip(pick('offer', 'offer_name', 'offerName', 'campaign_name', 'name', 'campaign', 'title') || wall.name, 100);
+  const stepTitle = pick('step_title');
+  const offer = clip((pick('offer', 'offer_name', 'offerName', 'offer_title', 'campaign_name', 'name', 'campaign', 'title') || wall.name) + (stepTitle ? ' · ' + stepTitle : ''), 100);
   if (!uid || !txid || !Number.isFinite(amt)) { await log('missing uid, tx or amount'); return new Response('missing fields', { status: 400 }); }
   const user = await db.prepare('SELECT id, banned FROM users WHERE id = ?').bind(uid).first();
   if (!user) { await log('unknown user ' + uid); return new Response('unknown user', { status: 404 }); }
@@ -630,7 +648,7 @@ export async function onRequest({ request, env, params }) {
         return fail('Unknown action');
       }
       if (a === 'walls' && M === 'GET') {
-        const rows = (await db.prepare('SELECT * FROM walls ORDER BY sort, id').all()).results || [];
+        const rows = ((await db.prepare('SELECT * FROM walls ORDER BY sort, id').all()).results || []).map(({ sign_secret, ...w }) => ({ ...w, signed: !!sign_secret }));
         return json({ rows });
       }
       if (a === 'walls' && M === 'POST') {
@@ -641,13 +659,15 @@ export async function onRequest({ request, env, params }) {
         if (!/^https:\/\//.test(url) || !url.includes('{uid}')) return fail('The wall link must start with https:// and contain {uid} where the user ID goes.');
         if (!(rate > 0 && rate <= 100)) return fail('Enter how many dollars one unit of the wall\'s currency is worth, like 0.001.');
         const ips = clip(body.ips, 1000).split(/[\s,]+/).filter(Boolean).join(', ');
+        const signNew = clip(body.sign_secret, 200), signClear = !!body.sign_clear;
         if (ips && !/^[0-9a-fA-F:.*,\s]+$/.test(ips)) return fail('Allowed IPs should look like 1.2.3.4, separated by commas.');
         if (body.id) {
           await db.prepare('UPDATE walls SET name = ?, url = ?, kind = ?, color = ?, usd_per_unit = ?, enabled = ?, sort = ?, ips = ? WHERE id = ?').bind(name, url, kind, color, rate, body.enabled ? 1 : 0, Number(body.sort) || 0, ips, body.id).run();
+          if (signNew || signClear) await db.prepare('UPDATE walls SET sign_secret = ? WHERE id = ?').bind(signClear ? '' : signNew, body.id).run();
         } else {
           let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wall';
           if (await db.prepare('SELECT 1 FROM walls WHERE slug = ?').bind(slug).first()) slug += '-' + rand(2);
-          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips) VALUES(?,?,?,?,?,?,?,1,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips).run();
+          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips, sign_secret) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips, signNew).run();
         }
         return json({ ok: true });
       }
