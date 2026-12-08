@@ -28,6 +28,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS support(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, from_admin INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
@@ -70,6 +71,13 @@ const shortName = (n) => { const p = String(n || '').trim().split(/\s+/); return
 const clip = (s, n) => String(s ?? '').trim().slice(0, n);
 const pubName = (u) => (u.username ? u.username : shortName(u.name));
 const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
+const REFCODE = /^[A-Z0-9_]{3,16}$/;
+// Finds the member behind a referral code, including codes they used before changing it.
+async function referrerByCode(db, code) {
+  code = String(code || '').toUpperCase();
+  if (!code) return null;
+  return (await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(code).first()) || (await db.prepare('SELECT user_id AS id FROM ref_aliases WHERE code = ?').bind(code).first());
+}
 const RESERVED = new Set(['admin', 'administrator', 'support', 'cashmint', 'cashmintteam', 'moderator', 'mod', 'staff', 'team', 'official', 'system']);
 function decodeImage(dataUrl) {
   const m = /^data:image\/(jpeg|webp|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
@@ -213,7 +221,7 @@ async function signupLimited(db, s, ip) {
 }
 async function createUser(db, s, { name, email, pass, salt, referrerId, ip, country, googleSub }) {
   let code = '';
-  for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await db.prepare('SELECT 1 FROM users WHERE ref_code = ?').bind(code).first())) break; code = ''; }
+  for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await referrerByCode(db, code))) break; code = ''; }
   if (!code) code = rand(4).toUpperCase();
   const u = await db.prepare('INSERT INTO users(email, name, pass, salt, ref_code, referred_by, signup_ip, last_ip, country, created_at, google_sub) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(email, name, pass, salt, code, referrerId || null, ip, ip, country, now(), googleSub || null).first();
   if (s.signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.signup_bonus, source: 'signup', extId: 'u:' + u.id, label: 'Welcome bonus' });
@@ -257,7 +265,7 @@ async function googleCallback(env, db, req, ip, country) {
   }
   if (!u) {
     if (await signupLimited(db, s, ip)) return bad('Too many accounts were created from this network today. Try again tomorrow.');
-    const referrer = ref ? await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(ref).first() : null;
+    const referrer = ref ? await referrerByCode(db, ref) : null;
     const name = clip(c.name || c.given_name || email.split('@')[0], 60);
     const id = await createUser(db, s, { name: name.length >= 2 ? name : 'Member', email, pass: '', salt: rand(16), referrerId: referrer && referrer.id, ip, country, googleSub: sub });
     u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
@@ -379,7 +387,7 @@ export async function onRequest({ request, env, params }) {
       if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail('An account with this email already exists. Log in instead.');
       if (await signupLimited(db, s, ip)) return fail('Too many accounts were created from this network today. Try again tomorrow.', 429);
       let referrer = null;
-      if (ref) { referrer = await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(ref).first(); if (!referrer) return fail('That referral code does not exist.'); }
+      if (ref) { referrer = await referrerByCode(db, ref); if (!referrer) return fail('That referral code does not exist.'); }
       const salt = rand(16), pass = await hashPw(pw, salt);
       const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: referrer && referrer.id, ip, country }) };
       await recordLogin(db, request, u.id, ip, country, 'signup');
@@ -491,6 +499,22 @@ export async function onRequest({ request, env, params }) {
       if (LINK.test(bio) && !isAdmin(env, u)) return fail('Links aren\'t allowed in your bio.');
       await db.prepare('UPDATE users SET username = ?, bio = ?, private = ? WHERE id = ?').bind(username || null, bio, body.private ? 1 : 0, u.id).run();
       return json({ ok: true });
+    }
+    if (path === '/refcode' && M === 'POST') {
+      const code = clip(body.code, 16).toUpperCase();
+      if (!REFCODE.test(code)) return fail('Codes are 3 to 16 letters, numbers or underscores.');
+      if (code === u.ref_code) return json({ ok: true, code });
+      if (RESERVED.has(code.toLowerCase()) && !isAdmin(env, u)) return fail('That code is reserved. Pick another.');
+      const owner = await referrerByCode(db, code);
+      if (owner && owner.id !== u.id) return fail('That code is taken. Try another.');
+      const changes = (await db.prepare('SELECT COUNT(*) AS n FROM ref_aliases WHERE user_id = ? AND created_at > ?').bind(u.id, now() - 30 * DAY).first()).n;
+      if (changes >= 3 && !isAdmin(env, u)) return fail('You can change your code 3 times a month. Try again later.');
+      await db.batch([
+        db.prepare('INSERT INTO ref_aliases(code, user_id, created_at) VALUES(?,?,?) ON CONFLICT(code) DO NOTHING').bind(u.ref_code, u.id, now()),
+        db.prepare('DELETE FROM ref_aliases WHERE code = ? AND user_id = ?').bind(code, u.id),
+        db.prepare('UPDATE users SET ref_code = ? WHERE id = ?').bind(code, u.id),
+      ]);
+      return json({ ok: true, code });
     }
     if (path === '/avatar' && M === 'POST') {
       const img = decodeImage(body.image);
