@@ -33,6 +33,9 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS release_user ON release_requests(user_id, id)`,
   `CREATE TABLE IF NOT EXISTS release_images(id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS release_images_req ON release_images(request_id)`,
+  `CREATE TABLE IF NOT EXISTS feed_cache(wall_id INTEGER PRIMARY KEY, body TEXT NOT NULL, fetched_at INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS clicks(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, wall TEXT NOT NULL, offer_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS clicks_offer ON clicks(wall, offer_id)`,
   `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
@@ -57,7 +60,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -170,6 +173,45 @@ async function sigOk(secret, message, header) {
   const hexSig = [...mac].map((b) => b.toString(16).padStart(2, '0')).join(''), b64 = btoa(String.fromCharCode(...mac));
   return String(header).split(/[,\s]+/).map((x) => x.replace(/^(sha256=|v1=)/, '')).some((x) => safeEq(x.toLowerCase(), hexSig) || safeEq(x, b64));
 }
+
+/* ---------- API offers (offer feeds) ---------- */
+const FEED_TTL = 10 * 6e4;
+const jparse = (t, d) => { try { return JSON.parse(t); } catch (e) { return d; } };
+const deviceFromUA = (ua) => (/android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) ? 'ios' : 'web');
+async function feedFor(db, w, force) {
+  const c = await db.prepare('SELECT body, fetched_at, error FROM feed_cache WHERE wall_id = ?').bind(w.id).first();
+  if (c && !force && now() - c.fetched_at < FEED_TTL) return { offers: jparse(c.body, []), fetched_at: c.fetched_at, error: c.error };
+  try {
+    const r = await fetch(w.feed_url, { headers: { accept: 'application/json', 'user-agent': 'Cashmint offer sync' }, cf: { cacheTtl: 0 } });
+    if (!r.ok) throw new Error('The feed answered HTTP ' + r.status);
+    const j = await r.json();
+    const list = Array.isArray(j) ? j : Array.isArray(j.offers) ? j.offers : Array.isArray(j.data) ? j.data : [];
+    const offers = list.map((o) => normOffer(o)).filter(Boolean);
+    await db.prepare('INSERT INTO feed_cache(wall_id, body, fetched_at, error) VALUES(?,?,?,?) ON CONFLICT(wall_id) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at, error = excluded.error').bind(w.id, JSON.stringify(offers), now(), '').run();
+    return { offers, fetched_at: now(), error: '' };
+  } catch (e) {
+    const msg = clip(e.message || 'Could not reach the feed', 200);
+    if (c) { await db.prepare('UPDATE feed_cache SET error = ? WHERE wall_id = ?').bind(msg, w.id).run(); return { offers: jparse(c.body, []), fetched_at: c.fetched_at, error: msg }; }
+    return { offers: [], fetched_at: 0, error: msg };
+  }
+}
+function normOffer(o) {
+  if (!o || !o.id || !o.title) return null;
+  const tpl = String(o.tracking_url_template || o.tracking_url || o.click_url || o.url || '');
+  if (!/^https:\/\//.test(tpl)) return null;
+  const rw = o.reward || {};
+  const min = Math.max(0, Math.round(Number(rw.minimum_cents ?? o.reward_cents ?? o.payout_cents ?? 0))), max = Math.max(min, Math.round(Number(rw.maximum_cents ?? min)));
+  const steps = (Array.isArray(o.steps) ? o.steps : []).map((st) => ({ t: clip(st.title, 120), paid: !!st.paid && st.type !== 'tracking', min: Math.round(Number(st.reward_minimum_cents || 0)), max: Math.round(Number(st.reward_maximum_cents || st.reward_minimum_cents || 0)) })).slice(0, 12);
+  const img = String(o.image_url || o.image || o.icon || '');
+  return {
+    id: clip(o.id, 80), t: clip(o.title, 100), d: clip(o.description, 1200), cat: clip(o.category, 40) || 'Other', ev: clip(o.event, 400),
+    devices: (Array.isArray(o.devices) ? o.devices : ['web', 'android', 'ios']).map((x) => String(x).toLowerCase()),
+    cc: Array.isArray(o.country_codes) ? o.country_codes.map((x) => String(x).toUpperCase()) : String(o.countries || '').split(/[\s,]+/).filter(Boolean).map((x) => x.toUpperCase()),
+    blocked: (Array.isArray(o.blocked_regions) ? o.blocked_regions : []).map((x) => String(x).toUpperCase()),
+    min, max, steps, img: /^https:\/\//.test(img) ? img : '', tpl,
+  };
+}
+const scaleCents = (c, w) => Math.round(c * w.usd_per_unit * 100);
 
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
@@ -481,6 +523,35 @@ export async function onRequest({ request, env, params }) {
       ]);
       return json({ ok: true });
     }
+    if (path === '/offers' && M === 'GET') {
+      const walls = (await db.prepare("SELECT * FROM walls WHERE enabled = 1 AND feed_url != '' ORDER BY sort, id").all()).results || [];
+      const cc = String(country || '').toUpperCase(), region = request.cf && request.cf.regionCode ? cc + '-' + String(request.cf.regionCode).toUpperCase() : '';
+      const dev = deviceFromUA(request.headers.get('user-agent') || ''), out = [];
+      for (const w of walls) {
+        const f = await feedFor(db, w), hid = new Set(jparse(w.feed_hidden, [])), hidCat = new Set(jparse(w.feed_hidden_cats, []));
+        for (const o of f.offers) {
+          if (hid.has(o.id) || hidCat.has(o.cat)) continue;
+          if (cc && o.cc.length && !o.cc.includes(cc)) continue;
+          if (region && o.blocked.includes(region)) continue;
+          if (!o.devices.includes(dev)) continue;
+          out.push({ k: w.slug + ':' + o.id, wall: w.name, slug: w.slug, color: w.color, id: o.id, t: o.t, d: o.d, cat: o.cat, ev: o.ev, devices: o.devices, img: o.img, min: scaleCents(o.min, w), max: scaleCents(o.max, w), steps: o.steps.map((st) => ({ t: st.t, paid: st.paid, min: scaleCents(st.min, w), max: scaleCents(st.max, w) })) });
+        }
+      }
+      out.sort((a, b) => b.max - a.max);
+      return json({ offers: out, device: dev, country: cc });
+    }
+    if (/^\/go\/[a-z0-9-]+\/[A-Za-z0-9_.-]{1,80}$/.test(path) && M === 'GET') {
+      const [, , slug, id] = path.split('/');
+      const w = await db.prepare("SELECT * FROM walls WHERE slug = ? AND enabled = 1 AND feed_url != ''").bind(slug).first();
+      if (!w) return fail('This offer is no longer available.', 404);
+      const o = (await feedFor(db, w)).offers.find((x) => x.id === id);
+      if (!o || jparse(w.feed_hidden, []).includes(id) || jparse(w.feed_hidden_cats, []).includes(o.cat)) return redirectTo('/#offers');
+      await db.prepare('INSERT INTO clicks(user_id, wall, offer_id, created_at) VALUES(?,?,?,?)').bind(u.id, slug, id, now()).run();
+      const sub = encodeURIComponent(String(u.id));
+      let link = o.tpl.replace(/\{(user_id|uid|sub|sub_id|subid)\}|\[(USER_ID|SUB_ID|UID)\]/gi, sub);
+      if (link === o.tpl) link += (link.includes('?') ? '&' : '?') + 'sub=' + sub;
+      return redirectTo(link);
+    }
     if (/^\/profile\/\d+$/.test(path) && M === 'GET') {
       const id = +path.split('/')[2];
       const p = await db.prepare('SELECT id, name, username, bio, private, avatar_v, created_at, banned FROM users WHERE id = ?').bind(id).first();
@@ -716,7 +787,7 @@ export async function onRequest({ request, env, params }) {
         return fail('Unknown action');
       }
       if (a === 'walls' && M === 'GET') {
-        const rows = ((await db.prepare('SELECT * FROM walls ORDER BY sort, id').all()).results || []).map(({ sign_secret, ...w }) => ({ ...w, signed: !!sign_secret }));
+        const rows = ((await db.prepare('SELECT * FROM walls ORDER BY sort, id').all()).results || []).map(({ sign_secret, feed_hidden, feed_hidden_cats, ...w }) => ({ ...w, signed: !!sign_secret, hidden_n: jparse(feed_hidden, []).length + jparse(feed_hidden_cats, []).length }));
         return json({ rows });
       }
       if (a === 'walls' && M === 'POST') {
@@ -728,14 +799,17 @@ export async function onRequest({ request, env, params }) {
         if (!(rate > 0 && rate <= 100)) return fail('Enter how many dollars one unit of the wall\'s currency is worth, like 0.001.');
         const ips = clip(body.ips, 1000).split(/[\s,]+/).filter(Boolean).join(', ');
         const signNew = clip(body.sign_secret, 200), signClear = !!body.sign_clear;
+        const feedUrl = clip(body.feed_url, 600);
+        if (feedUrl && !/^https:\/\//.test(feedUrl)) return fail('The offer feed link must start with https://');
         if (ips && !/^[0-9a-fA-F:.*,\s]+$/.test(ips)) return fail('Allowed IPs should look like 1.2.3.4, separated by commas.');
         if (body.id) {
           await db.prepare('UPDATE walls SET name = ?, url = ?, kind = ?, color = ?, usd_per_unit = ?, enabled = ?, sort = ?, ips = ? WHERE id = ?').bind(name, url, kind, color, rate, body.enabled ? 1 : 0, Number(body.sort) || 0, ips, body.id).run();
           if (signNew || signClear) await db.prepare('UPDATE walls SET sign_secret = ? WHERE id = ?').bind(signClear ? '' : signNew, body.id).run();
+          if (body.feed_url !== undefined) { await db.prepare('UPDATE walls SET feed_url = ? WHERE id = ?').bind(feedUrl, body.id).run(); await db.prepare('DELETE FROM feed_cache WHERE wall_id = ?').bind(body.id).run(); }
         } else {
           let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wall';
           if (await db.prepare('SELECT 1 FROM walls WHERE slug = ?').bind(slug).first()) slug += '-' + rand(2);
-          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips, sign_secret) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips, signNew).run();
+          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips, sign_secret, feed_url) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips, signNew, feedUrl).run();
         }
         return json({ ok: true });
       }
@@ -780,6 +854,20 @@ export async function onRequest({ request, env, params }) {
           return json({ ok: true });
         }
         return fail('Unknown action');
+      }
+      if (/^feed\/\d+$/.test(a) && M === 'GET') {
+        const w = await db.prepare('SELECT * FROM walls WHERE id = ?').bind(+a.split('/')[1]).first();
+        if (!w || !w.feed_url) return fail('This wall has no offer feed.', 404);
+        const f = await feedFor(db, w, new URL(request.url).searchParams.get('refresh') === '1');
+        const clicks = ((await db.prepare('SELECT offer_id, COUNT(*) AS n FROM clicks WHERE wall = ? GROUP BY offer_id').bind(w.slug).all()).results || []).reduce((m, r) => ((m[r.offer_id] = r.n), m), {});
+        return json({ wall: { id: w.id, name: w.name, usd_per_unit: w.usd_per_unit }, fetched_at: f.fetched_at, error: f.error, hidden: jparse(w.feed_hidden, []), hidden_cats: jparse(w.feed_hidden_cats, []),
+          offers: f.offers.map((o) => ({ id: o.id, t: o.t, cat: o.cat, img: o.img, min: scaleCents(o.min, w), max: scaleCents(o.max, w), cc: o.cc.length > 6 ? o.cc.length + ' countries' : o.cc.join(', '), devices: o.devices, blocked: o.blocked.length, clicks: clicks[o.id] || 0 })) });
+      }
+      if (/^feed\/\d+$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1];
+        const hid = [].concat(body.hidden || []).map((x) => clip(x, 80)).slice(0, 2000), cats = [].concat(body.hidden_cats || []).map((x) => clip(x, 40)).slice(0, 100);
+        await db.prepare('UPDATE walls SET feed_hidden = ?, feed_hidden_cats = ? WHERE id = ?').bind(JSON.stringify(hid), JSON.stringify(cats), id).run();
+        return json({ ok: true });
       }
       if (a === 'support' && M === 'GET') {
         const st = new URL(request.url).searchParams.get('status') === 'closed' ? 'closed' : 'open';
