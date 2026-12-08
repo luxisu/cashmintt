@@ -1698,3 +1698,8 @@ a.pd:hover{transform:translateY(-4px)}
 .pd.empty{opacity:.6}
 #main.enter .pdm>*{animation:pop .55s var(--ease) both}#main.enter .pdm>*:nth-child(2){animation-delay:.08s}#main.enter .pdm>*:nth-child(3){animation-delay:.16s}
 @media(max-width:640px){.pdm{gap:8px}.pd-blk{padding:26px 4px 12px;border-radius:14px 14px 8px 8px}.pd.gold .pd-blk{min-height:160px}.pd.silver .pd-blk{min-height:128px}.pd.bronze .pd-blk{min-height:106px}.pd-blk b{font-size:12.5px}.pd.gold .pd-blk b{font-size:13.5px}.pd-e{font-size:14.5px}.pd.gold .pd-e{font-size:17px}.pd-pz{font-size:10.5px;padding:3px 7px}.pd-pz .i{width:11px;height:11px}.pd-av .av{width:54px!important;height:54px!important;font-size:18px!important}.pd.gold .pd-av .av{width:66px!important;height:66px!important;font-size:21px!important}.pd .pod-q{width:54px;height:54px}.pd.gold .pod-q{width:66px;height:66px}.pd-av{padding:3px}.pd-ic svg{width:26px;height:26px}.pd.gold .pd-ic svg{width:34px;height:34px}.pd.gold .pd-ic{top:-26px}.pd.gold .pd-av{margin-top:28px}}
+/* wall logos: dark see-through panel instead of white */
+.wlogo{background:rgba(8,10,20,.28);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.wlogo-sm{background:#141522!important}
+.wlprev{background:#141522;box-shadow:inset 0 0 0 1px var(--line2)}
+.lcic img{background:#141522}
