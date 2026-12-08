@@ -70,7 +70,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -522,7 +522,7 @@ async function postback(env, db, req, slug, ip) {
 }
 
 /* ---------- rate boosts (real extra rewards, paid from the site's share, with an optional budget cap) ---------- */
-const activeBoosts = async (db) => (await db.prepare('SELECT id, wall, pct, ends_at, budget, spent, label_only FROM boosts WHERE stopped = 0 AND ends_at > ? AND (label_only = 1 OR budget = 0 OR spent < budget) ORDER BY label_only, pct DESC').bind(now()).all()).results || [];
+const activeBoosts = async (db) => (await db.prepare('SELECT id, wall, pct, ends_at, budget, spent, label_only, hide_src FROM boosts WHERE stopped = 0 AND ends_at > ? AND (label_only = 1 OR budget = 0 OR spent < budget) ORDER BY label_only, pct DESC').bind(now()).all()).results || [];
 const realBoosts = (list) => list.filter((b) => !b.label_only);
 const boostFor = (list, slug) => list.find((b) => b.wall === slug || b.wall === '') || null; // list is sorted by pct, so this is the biggest boost that applies
 async function payBoost(db, s, { userId, slug, txid, cents, label, hold }) {
@@ -663,7 +663,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -833,7 +833,7 @@ export async function onRequest({ request, env, params }) {
           if (region && o.blocked.includes(region)) continue;
           if (!o.devices.includes(dev)) continue;
           const bst = boostFor(realBoosts(BOOSTS), w.slug) || boostFor(BOOSTS, w.slug), bm = (c) => (bst && !bst.label_only ? Math.round(c * (100 + bst.pct) / 100) : c), bb = (c) => (bst && bst.label_only ? Math.round(c * 100 / (100 + bst.pct)) : c);
-          out.push({ k: w.slug + ':' + o.id, wall: w.name, slug: w.slug, color: w.color, id: o.id, t: o.t, d: o.d, cat: o.cat, ev: o.ev, devices: o.devices, img: o.img, boost: bst ? bst.pct : 0, boost_ends: bst ? bst.ends_at : 0, boost_partner: !!(bst && bst.label_only), base_min: bb(scaleCents(o.min, w)), base_max: bb(scaleCents(o.max, w)), min: bm(scaleCents(o.min, w)), max: bm(scaleCents(o.max, w)), steps: o.steps.map((st) => ({ t: st.t, paid: st.paid, min: bm(scaleCents(st.min, w)), max: bm(scaleCents(st.max, w)) })) });
+          out.push({ k: w.slug + ':' + o.id, wall: w.name, slug: w.slug, color: w.color, id: o.id, t: o.t, d: o.d, cat: o.cat, ev: o.ev, devices: o.devices, img: o.img, boost: bst ? bst.pct : 0, boost_ends: bst ? bst.ends_at : 0, boost_partner: !!(bst && bst.label_only && !bst.hide_src), boost_plain: !!(bst && bst.label_only && bst.hide_src), base_min: bb(scaleCents(o.min, w)), base_max: bb(scaleCents(o.max, w)), min: bm(scaleCents(o.min, w)), max: bm(scaleCents(o.max, w)), steps: o.steps.map((st) => ({ t: st.t, paid: st.paid, min: bm(scaleCents(st.min, w)), max: bm(scaleCents(st.max, w)) })) });
         }
       }
       out.sort((a, b) => b.max - a.max);
@@ -1066,7 +1066,11 @@ export async function onRequest({ request, env, params }) {
         if (!(pct >= 5 && pct <= 200)) return fail('The boost must be between 5% and 200%.');
         if (!(hours >= 1 && hours <= 24 * 60)) return fail('Pick how long the boost lasts (1 hour to 60 days).');
         if (!(budget >= 0 && budget <= 1e8)) return fail('Enter a budget in dollars, or 0 for no cap.');
-        await db.prepare('INSERT INTO boosts(wall, pct, ends_at, budget, created_at, label_only) VALUES(?,?,?,?,?,?)').bind(wall, pct, now() + Math.round(hours * 36e5), labelOnly ? 0 : budget, now(), labelOnly).run();
+        await db.prepare('INSERT INTO boosts(wall, pct, ends_at, budget, created_at, label_only, hide_src) VALUES(?,?,?,?,?,?,?)').bind(wall, pct, now() + Math.round(hours * 36e5), labelOnly ? 0 : budget, now(), labelOnly, labelOnly && body.hide_src ? 1 : 0).run();
+        return json({ ok: true });
+      }
+      if (/^boosts\/\d+\/credit$/.test(a) && M === 'POST') {
+        await db.prepare('UPDATE boosts SET hide_src = ? WHERE id = ? AND label_only = 1').bind(body.hide ? 1 : 0, +a.split('/')[1]).run();
         return json({ ok: true });
       }
       if (/^boosts\/\d+\/stop$/.test(a) && M === 'POST') {

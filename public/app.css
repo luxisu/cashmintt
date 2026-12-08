@@ -1807,3 +1807,9 @@ a.pd:hover{transform:translateY(-4px)}
 .btype input:checked+span{box-shadow:inset 0 0 0 2px #ff9a3d;background:var(--bg3)}
 .btype input:focus-visible+span{outline:2px solid var(--em);outline-offset:2px}
 .aoc .rw:has(s){display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.15;gap:1px}
+/* boost badge: own row under the wall name (never over the logo) */
+.pt4 .wbst{position:relative;top:auto;right:auto;flex-direction:row;align-items:center;gap:8px;margin-top:10px;z-index:2}
+.pt4 .wbst small{background:rgba(0,0,0,.28)}
+.pt4 .wbst{flex-wrap:wrap;row-gap:6px}
+.pt4 .wbst small{white-space:nowrap}
+@media(max-width:640px){.pt4 .wbst .bst{height:22px;font-size:11.5px;padding:0 8px}.pt4 .wbst small{font-size:10.5px}}
