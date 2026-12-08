@@ -1297,3 +1297,11 @@ a.lc:hover{border-color:var(--line2)}
 .relpic img{width:100%;height:100%;object-fit:cover;display:block}
 .relpic button{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;display:grid;place-items:center}
 .coa p{color:var(--ink)}
+/* rules */
+.rules{display:grid;gap:12px;max-width:860px}
+.rules section{padding:20px 22px}
+.rules h2{display:flex;align-items:center;gap:10px;font-size:18px;margin-bottom:8px}
+.rules h2 span{width:28px;height:28px;border-radius:9px;background:var(--emt);color:var(--em);display:grid;place-items:center;font-size:14px;flex:none}
+.rules p,.rules li{color:var(--mut);font-size:15px;line-height:1.6}
+.rules ul{margin:0;padding-left:20px;display:grid;gap:4px}
+.mrow2{grid-template-columns:auto minmax(0,1fr)}

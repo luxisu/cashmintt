@@ -364,7 +364,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT slug, name, kind, color FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -671,6 +671,10 @@ export async function onRequest({ request, env, params }) {
           await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else if (body.action === 'reject') {
           await db.batch([db.prepare("UPDATE cashouts SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').bind(c.amount, c.user_id), db.prepare("UPDATE tx SET status = 'reversed', label = label || ' (returned)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
+        } else if (body.action === 'forfeit') {
+          // Rules violation: the cash out is cancelled and the money is NOT returned to the member's balance.
+          if (note.length < 3) return fail('Give a reason. The member sees it.');
+          await db.batch([db.prepare("UPDATE cashouts SET status = 'forfeited', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved', label = label || ' (forfeited)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else return fail('Unknown action');
         return json({ ok: true });
       }
