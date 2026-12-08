@@ -29,6 +29,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS support(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, from_admin INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, id)`,
   `CREATE TABLE IF NOT EXISTS support_threads(user_id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open', updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS release_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, tx_id INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, admin_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS release_user ON release_requests(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS release_images(id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS release_images_req ON release_images(request_id)`,
   `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
@@ -80,16 +84,16 @@ async function referrerByCode(db, code) {
   return (await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(code).first()) || (await db.prepare('SELECT user_id AS id FROM ref_aliases WHERE code = ?').bind(code).first());
 }
 const RESERVED = new Set(['admin', 'administrator', 'support', 'cashmint', 'cashmintteam', 'moderator', 'mod', 'staff', 'team', 'official', 'system']);
-function decodeImage(dataUrl) {
+function decodeImage(dataUrl, maxBytes = 90000) {
   const m = /^data:image\/(jpeg|webp|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
-  if (!m || m[2].length > 120000) return null;
+  if (!m || m[2].length > Math.ceil(maxBytes * 4 / 3) + 8) return null;
   let bytes; try { bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); } catch (e) { return null; }
   const b = (i) => bytes[i], txt = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
   let mime = '';
   if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) mime = 'image/jpeg';
   else if (b(0) === 0x89 && txt(1, 3) === 'PNG') mime = 'image/png';
   else if (txt(0, 4) === 'RIFF' && txt(8, 4) === 'WEBP') mime = 'image/webp';
-  if (!mime || bytes.length > 90000) return null;
+  if (!mime || bytes.length > maxBytes) return null;
   return { mime, b64: m[2] };
 }
 
@@ -505,6 +509,29 @@ export async function onRequest({ request, env, params }) {
       await db.prepare('UPDATE users SET username = ?, bio = ?, private = ? WHERE id = ?').bind(username || null, bio, body.private ? 1 : 0, u.id).run();
       return json({ ok: true });
     }
+    if (path === '/release' && M === 'POST') {
+      const txId = Math.round(Number(body.tx_id)), note = clip(String(body.note || '').replace(/\s+/g, ' '), 500);
+      const imgs = [].concat(body.images || []).slice(0, 4);
+      const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND user_id = ? AND status = 'pending' AND kind != 'cashout'").bind(txId, u.id).first();
+      if (!t) return fail('Only pending rewards can be released early.');
+      if (note.length < 5) return fail('Tell us briefly why this reward should be released early.');
+      if (imgs.length > 3) return fail('Attach up to 3 screenshots.');
+      const decoded = imgs.map((x) => decodeImage(x, 600000));
+      if (decoded.some((x) => !x)) return fail('One of the screenshots could not be used. Try JPG, PNG or WebP.');
+      if (await db.prepare("SELECT 1 FROM release_requests WHERE tx_id = ? AND status = 'requested'").bind(txId).first()) return fail('You already asked for this reward. We\'ll review it soon.');
+      const open = (await db.prepare("SELECT COUNT(*) AS n FROM release_requests WHERE user_id = ? AND status = 'requested'").bind(u.id).first()).n;
+      if (open >= 5) return fail('You have 5 requests waiting. Wait for those to be reviewed first.');
+      const day = (await db.prepare('SELECT COUNT(*) AS n FROM release_requests WHERE user_id = ? AND created_at > ?').bind(u.id, now() - DAY).first()).n;
+      if (day >= 10) return fail('You\'ve sent a lot of requests today. Try again tomorrow.');
+      const r = await db.prepare("INSERT INTO release_requests(user_id, tx_id, note, status, created_at, updated_at) VALUES(?,?,?,'requested',?,?) RETURNING id").bind(u.id, txId, note, now(), now()).first();
+      if (decoded.length) await db.batch(decoded.map((d) => db.prepare('INSERT INTO release_images(request_id, mime, data) VALUES(?,?,?)').bind(r.id, d.mime, d.b64)));
+      return json({ ok: true, id: r.id });
+    }
+    if (/^\/release\/image\/\d+$/.test(path) && M === 'GET') {
+      const img = await db.prepare('SELECT i.mime, i.data, r.user_id FROM release_images i JOIN release_requests r ON r.id = i.request_id WHERE i.id = ?').bind(+path.split('/')[3]).first();
+      if (!img || (img.user_id !== u.id && !isAdmin(env, u))) return new Response('not found', { status: 404 });
+      return new Response(Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': img.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
+    }
     if (path === '/refcode' && M === 'POST') {
       const code = clip(body.code, 16).toUpperCase();
       if (!REFCODE.test(code)) return fail('Codes are 3 to 16 letters, numbers or underscores.');
@@ -548,7 +575,7 @@ export async function onRequest({ request, env, params }) {
       return json({ name: w.name, kind: w.kind, color: w.color, src });
     }
     if (path === '/history' && M === 'GET') {
-      const tx = (await db.prepare('SELECT id, kind, amount, status, label, created_at FROM tx WHERE user_id = ? ORDER BY id DESC LIMIT 100').bind(u.id).all()).results || [];
+      const tx = (await db.prepare("SELECT t.id, t.kind, t.amount, t.status, t.label, t.created_at, t.release_at, (SELECT r.status FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_status, (SELECT r.admin_note FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_note FROM tx t WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100").bind(u.id).all()).results || [];
       const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, note, created_at, updated_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 50').bind(u.id).all()).results || [];
       return json({ tx, cashouts });
     }
@@ -621,6 +648,7 @@ export async function onRequest({ request, env, params }) {
           earned30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'approved' AND created_at > ?", now() - 30 * DAY),
           walls: await q('SELECT COUNT(*) AS n FROM walls WHERE enabled = 1'),
           support: await q("SELECT COUNT(DISTINCT s.user_id) AS n FROM support s LEFT JOIN support_threads t ON t.user_id = s.user_id WHERE s.from_admin = 0 AND s.seen = 0 AND COALESCE(t.status, 'open') = 'open'"),
+          releases: await q("SELECT COUNT(*) AS n FROM release_requests WHERE status = 'requested'"),
           supportOpen: await q("SELECT COUNT(DISTINCT s.user_id) AS n FROM support s LEFT JOIN support_threads t ON t.user_id = s.user_id WHERE COALESCE(t.status, 'open') = 'open'"),
         });
       }
@@ -725,6 +753,29 @@ export async function onRequest({ request, env, params }) {
         }
         if (stmts.length) await db.batch(stmts);
         return json({ ok: true });
+      }
+      if (a === 'releases' && M === 'GET') {
+        const st = ['requested', 'approved', 'denied'].includes(new URL(request.url).searchParams.get('status')) ? new URL(request.url).searchParams.get('status') : 'requested';
+        const rows = (await db.prepare("SELECT r.*, t.amount, t.label, t.status AS tx_status, t.created_at AS earned_at, t.release_at, u.name, u.email, u.lifetime, u.created_at AS joined, u.trusted, u.banned, (SELECT COUNT(*) FROM release_requests x WHERE x.user_id = r.user_id AND x.status = 'approved') AS approved_before FROM release_requests r JOIN tx t ON t.id = r.tx_id JOIN users u ON u.id = r.user_id WHERE r.status = ? ORDER BY r.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
+        for (const r of rows) r.images = ((await db.prepare('SELECT id FROM release_images WHERE request_id = ? ORDER BY id').bind(r.id).all()).results || []).map((x) => x.id);
+        return json({ rows });
+      }
+      if (/^releases\/\d+$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1], note = clip(body.note, 300);
+        const r = await db.prepare("SELECT * FROM release_requests WHERE id = ? AND status = 'requested'").bind(id).first();
+        if (!r) return fail('This request was already handled.');
+        if (body.action === 'approve') {
+          const t = await db.prepare('SELECT * FROM tx WHERE id = ?').bind(r.tx_id).first();
+          const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(r.tx_id).run();
+          if (up.meta && up.meta.changes) await applyApproved(db, s, t);
+          await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id).run();
+          return json({ ok: true, released: !!(up.meta && up.meta.changes) });
+        }
+        if (body.action === 'deny') {
+          await db.prepare("UPDATE release_requests SET status = 'denied', admin_note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id).run();
+          return json({ ok: true });
+        }
+        return fail('Unknown action');
       }
       if (a === 'support' && M === 'GET') {
         const st = new URL(request.url).searchParams.get('status') === 'closed' ? 'closed' : 'open';
