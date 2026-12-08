@@ -58,6 +58,11 @@ async function api(path,body,method){const o={method:method||(body?'POST':'GET')
  if(!r.ok){const e=new Error(j.error||'Something went wrong.');e.status=r.status;throw e}return j}
 async function loadMe(){try{const j=await api('/me');ME=j.user;DAILY=j.daily}catch(e){if(e.status===401||e.status===403)ME=null;else throw e}}
 async function loadCfg(){try{CFG=await api('/config')}catch(e){}}
+let PAID=null;const $k=c=>'$'+(Math.round(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+async function loadPaid(){try{const j=await api('/stats');const old=PAID?PAID.paid_total:null;PAID=j;if(!$$('[data-paid]').length&&j.paid_total>0&&old!==j.paid_total){const t=$('.lv');if(t){const n=document.createElement('div');n.innerHTML=liveStrip();t.replaceWith(n.firstElementChild)}const h=$('#paidslot');if(h)h.innerHTML=paidCard()}animPaid(old,j.paid_total)}catch(e){}}
+const paidCard=()=>PAID&&PAID.paid_total>0?`<div class="lp-paid"><span class="lp-pi">${I('wallet',20,2)}</span><span><small>Total paid out to members</small><b data-paid>${$k(PAID.paid_total)}</b></span><span class="lp-live"><i></i>Live</span></div>`:'';
+const paidPill=()=>PAID&&PAID.paid_total>0?`<span class="lvpaid"><small>Paid out</small><b data-paid>${$k(PAID.paid_total)}</b></span>`:'';
+function animPaid(from,to){const els=$$('[data-paid]');if(!els.length)return;if(from==null||from===to||matchMedia('(prefers-reduced-motion: reduce)').matches){els.forEach(x=>x.textContent=$k(to));return}els.forEach(x=>{x.classList.remove('bump');void x.offsetWidth;x.classList.add('bump')});const t0=performance.now(),D=1400;const st=t=>{const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);if(PAID.paid_total!==to)return;$$('[data-paid]').forEach(x=>x.textContent=$k(from+(to-from)*e));if(k<1)requestAnimationFrame(st)};requestAnimationFrame(st)}
 async function loadLive(){try{LIVE=(await api('/live')).feed||[]}catch(e){LIVE=[]}}
 
 /* ---------- ui bits ---------- */
@@ -78,7 +83,7 @@ const togo=()=>{const n=CFG.min_cashout-(ME?ME.balance:0);return n>0?$c(n)+' mor
 async function copyText(v){try{await navigator.clipboard.writeText(v);toast('Copied','info')}catch(e){const i=document.createElement('textarea');i.value=v;document.body.append(i);i.select();try{document.execCommand('copy');toast('Copied','info')}catch(x){toast('Copy failed. Select the text and copy it.','bad')}i.remove()}}
 
 /* ---------- live strip ---------- */
-const liveStrip=()=>`<div class="lv" aria-label="Live activity"><div class="in"><span class="tag2"><i></i>LIVE</span>${LIVE.length?`<div class="lvt" id="lvt">${LIVE.map(e=>`<${ME?`a href="#u-${+e.uid}"`:'div'} class="lc" title="${esc((e.wall?e.wall+' · ':'')+when(e.at))}">${e.wall?`<span class="lcic">${e.img?`<img src="${esc(e.img)}" alt="" loading="lazy">`:`<i style="background:${esc(e.wc||'#3d5cff')}">${esc(ini(e.wall))}</i>`}<span class="lcav">${AVX(e,18)}</span></span>`:AVX(e,30)}<span><b>${esc(e.n)}</b> ${esc(e.label)}</span><span class="a ${e.pending?'pend':''}">${e.out?$c(e.amount):'+'+$c(e.amount)}${e.pending?'<small>pending</small>':''}</span></${ME?'a':'div'}>`).join('')}</div>`:'<span class="none">Rewards and cashouts show up here as they happen.</span>'}</div></div>`;
+const liveStrip=()=>`<div class="lv" aria-label="Live activity"><div class="in">${paidPill()}<span class="tag2"><i></i>LIVE</span>${LIVE.length?`<div class="lvt" id="lvt">${LIVE.map(e=>`<${ME?`a href="#u-${+e.uid}"`:'div'} class="lc" title="${esc((e.wall?e.wall+' · ':'')+when(e.at))}">${e.wall?`<span class="lcic">${e.img?`<img src="${esc(e.img)}" alt="" loading="lazy">`:`<i style="background:${esc(e.wc||'#3d5cff')}">${esc(ini(e.wall))}</i>`}<span class="lcav">${AVX(e,18)}</span></span>`:AVX(e,30)}<span><b>${esc(e.n)}</b> ${esc(e.label)}</span><span class="a ${e.pending?'pend':''}">${e.out?$c(e.amount):'+'+$c(e.amount)}${e.pending?'<small>pending</small>':''}</span></${ME?'a':'div'}>`).join('')}</div>`:'<span class="none">Rewards and cashouts show up here as they happen.</span>'}</div></div>`;
 
 /* ---------- shell ---------- */
 const SBN=[['earn','Earn','earn'],['offers','Offers','star'],['surveys','Surveys','survey'],['cashout','Cash out','wallet'],['history','History','list'],['referrals','Invite friends','users'],['leaderboard','Leaderboard','trophy']];
@@ -285,7 +290,7 @@ function landing(r){const auth=r==='login'||r==='signup';
   <h1>Get <em>paid</em> to play, test and share.</h1>
   <p class="lp-lead">Play new games, try apps and answer quick surveys from our partners. Every finished task adds real dollars to your balance.</p>
   <div class="lp-ctas"><a class="btn lg" href="#signup">Start earning ${I('arrow',18)}</a>${CFG.google?`<a class="btn sec lg" href="/api/auth/google${REF?'?ref='+encodeURIComponent(REF):''}">${I('user',18)}Continue with Google</a>`:`<a class="btn sec lg" href="#how" data-scroll="how">How it works</a>`}</div>
-  <ul class="lp-ticks"><li>${I('check',15,2.4)}Free to join</li><li>${I('check',15,2.4)}Dollars, not points</li><li>${I('check',15,2.4)}${CFG.ref_pct}% from friends you invite</li></ul></div>
+  <div id="paidslot">${paidCard()}</div><ul class="lp-ticks"><li>${I('check',15,2.4)}Free to join</li><li>${I('check',15,2.4)}Dollars, not points</li><li>${I('check',15,2.4)}${CFG.ref_pct}% from friends you invite</li></ul></div>
   ${auth?`<div class="sucard lp-auth" id="auth">${card}</div>`:phone}</div>
   <div class="lw2"><div class="lp-pay"><small>Cash out to</small><div>${ms.map(id=>{const x=METH[id];return`<span><i style="--c:${x[2]};--t:${x[3]}">${x[1]}</i>${esc(x[0].replace(' gift card','').replace(' (ERC-20)',''))}</span>`}).join('')}</div></div></div></section>
  <section class="lsec4 lp-sec" id="how"><div class="lw2"><div class="lp-hd"><span class="lp-eb">How it works</span><h2>Your first payout in three steps</h2></div><div class="lp-steps">${step('01','user','Join for free','Create an account in seconds. Have a friend\'s code? Add it when you sign up.')}${step('02','star','Complete offers','Open an offer wall, pick a game, app or survey, and finish it. Rewards are added automatically.')}${step('03','wallet','Cash out from '+mn,'PayPal, crypto or gift cards. Every payout is checked by hand and usually sent within 24 hours.')}</div></div></section>
@@ -465,6 +470,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!OV.hidden)closeDlg
 let aqT=0;document.addEventListener('input',e=>{if(e.target.id==='a-q'){clearTimeout(aqT);aqT=setTimeout(()=>{aQ=e.target.value;const pos=e.target.selectionStart;app.innerHTML=shell(route,V.offers({offers:OFS}));const n=$('#a-q');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}},200)}});
 document.addEventListener('change',e=>{if(e.target.id==='a-sort'){aSort=e.target.value;app.innerHTML=shell(route,V.offers({offers:OFS}))}});
 addEventListener('hashchange',()=>{authErr='';closeDlg();render()});
+setInterval(()=>{if(!document.hidden)loadPaid()},10000);
 setInterval(async()=>{if(document.hidden)return;await loadLive();const t=$('.lv');if(t){const n=document.createElement('div');n.innerHTML=liveStrip();t.replaceWith(n.firstElementChild)}},30000);
 setInterval(async()=>{if(document.hidden||!ME)return;const b=ME.balance,pd=ME.pending;await loadMe();if(!ME)return;if(ME.balance!==b)animBal();noteCheck();if((ME.balance!==b||ME.pending!==pd)&&['earn','cashout','history'].includes(route)&&OV.hidden&&!CHAT.open&&!document.activeElement?.matches('input,textarea,select'))render(true)},15000);
 
@@ -523,5 +529,5 @@ F['f-areply']=async()=>{const t=val('areply').trim();if(!t)return;try{await api(
 setInterval(()=>{if(document.hidden||route!=='admin'||aTab!=='support'||!OV.hidden)return;const i=$('#areply');if(i&&(i.value||document.activeElement===i))return;render(true).then(()=>{const m=$('#sup-msgs');if(m)m.scrollTop=m.scrollHeight})},10000);
 
 /* ---------- boot ---------- */
-(async()=>{app.innerHTML=`<div style="min-height:100svh;display:grid;place-items:center">${wordmark(40)}</div>`;await Promise.all([loadCfg(),loadMe().catch(()=>{}),loadLive()]);await render();if(ME){pollChat();noteCheck()}})();
+(async()=>{app.innerHTML=`<div style="min-height:100svh;display:grid;place-items:center">${wordmark(40)}</div>`;await Promise.all([loadCfg(),loadMe().catch(()=>{}),loadLive(),loadPaid()]);await render();if(ME){pollChat();noteCheck()}})();
 }

@@ -440,6 +440,10 @@ export async function onRequest({ request, env, params }) {
       if (!l) return new Response('not found', { status: 404 });
       return new Response(Uint8Array.from(atob(l.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': l.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
     }
+    if (path === '/stats' && M === 'GET') {
+      const r = await db.prepare("SELECT COALESCE(SUM(amount),0) AS t, COUNT(*) AS n FROM cashouts WHERE status = 'paid'").first();
+      return new Response(JSON.stringify({ paid_total: r.t || 0, paid_n: r.n || 0 }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
     if (path === '/live' && M === 'GET') {
       const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, t.source, t.offer_ref, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
       const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' AND u.banned = 0 ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
