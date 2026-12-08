@@ -855,6 +855,23 @@ export async function onRequest({ request, env, params }) {
         }
         return fail('Unknown action');
       }
+      if (a === 'conversions' && M === 'GET') {
+        const q = new URL(request.url).searchParams;
+        const wall = clip(q.get('wall'), 60), st = ['approved', 'pending', 'reversed'].includes(q.get('status')) ? q.get('status') : '', who = clip(q.get('q'), 80), before = parseInt(q.get('before') || '0', 10) || 0;
+        const where = ["t.kind = 'offer'"], args = [];
+        if (wall) { where.push('t.source = ?'); args.push('wall:' + wall); }
+        if (st) { where.push('t.status = ?'); args.push(st); }
+        if (who) { where.push('(u.email LIKE ? OR u.name LIKE ? OR u.username LIKE ? OR CAST(u.id AS TEXT) = ?)'); args.push('%' + who + '%', '%' + who + '%', '%' + who + '%', who); }
+        if (before) { where.push('t.id < ?'); args.push(before); }
+        const rows = (await db.prepare(`SELECT t.id, t.user_id, t.amount, t.status, t.source, t.ext_id, t.label, t.created_at, t.release_at, u.name, u.email, u.username, u.avatar_v, u.banned, u.trusted
+          FROM tx t JOIN users u ON u.id = t.user_id WHERE ${where.join(' AND ')} ORDER BY t.id DESC LIMIT 51`).bind(...args).all()).results || [];
+        const more = rows.length > 50; if (more) rows.pop();
+        const sum = async (since) => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status != 'reversed' THEN amount ELSE 0 END),0) AS credited, COALESCE(SUM(CASE WHEN status = 'reversed' THEN amount ELSE 0 END),0) AS reversed, COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END),0) AS pending FROM tx WHERE kind = 'offer' AND created_at > ?" + (wall ? ' AND source = ?' : '')).bind(...(wall ? [since, 'wall:' + wall] : [since])).first();
+        const d0 = new Date(); d0.setUTCHours(0, 0, 0, 0);
+        const walls = (await db.prepare('SELECT slug, name, color FROM walls ORDER BY sort, id').all()).results || [];
+        return json({ rows: rows.map((r) => ({ ...r, wall: r.source.startsWith('wall:') ? r.source.slice(5) : r.source, offer: String(r.label || '').split(': ').slice(1).join(': ') || r.label, wall_name: String(r.label || '').split(': ')[0], pub: pubName(r) })), more,
+          totals: { today: await sum(d0.getTime()), week: await sum(now() - 7 * DAY), month: await sum(now() - 30 * DAY) }, walls });
+      }
       if (/^feed\/\d+$/.test(a) && M === 'GET') {
         const w = await db.prepare('SELECT * FROM walls WHERE id = ?').bind(+a.split('/')[1]).first();
         if (!w || !w.feed_url) return fail('This wall has no offer feed.', 404);
