@@ -1352,3 +1352,13 @@ a.lc:hover{border-color:var(--line2)}
 .lcav{position:absolute;right:-5px;bottom:-5px;border-radius:50%;box-shadow:0 0 0 2px var(--bg1);display:block;line-height:0}
 .lcav .av{width:18px!important;height:18px!important;font-size:8px!important;border-radius:50%!important}
 .lc{padding-left:6px}
+/* offer wall logos */
+.wlogo{display:grid;place-items:center;width:100%;height:72px;padding:10px 14px;border-radius:14px;background:#fff}
+.wlogo img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.pt4.haslogo{gap:14px}
+.pt4.haslogo .up{display:none}
+.wlogo-sm{background:#fff!important;padding:5px}
+.wlogo-sm img{max-width:100%;max-height:100%;object-fit:contain}
+.wlprev{display:grid;place-items:center;height:140px;border-radius:16px;background:#fff;padding:16px}
+.wlprev img{max-width:100%;max-height:100%;object-fit:contain}
+.lcic img{background:#fff}

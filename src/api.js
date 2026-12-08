@@ -38,6 +38,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS clicks_offer ON clicks(wall, offer_id)`,
   `CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tx_id INTEGER, read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS wall_logos(wall_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
@@ -62,7 +63,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -426,7 +427,7 @@ export async function onRequest({ request, env, params }) {
 
     /* public */
     if (path === '/config' && M === 'GET') {
-      const walls = (await db.prepare('SELECT slug, name, kind, color FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
+      const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
       return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
@@ -434,22 +435,27 @@ export async function onRequest({ request, env, params }) {
       if (!a) return new Response('not found', { status: 404 });
       return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': a.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
     }
+    if (/^\/wall-logo\/\d+$/.test(path) && M === 'GET') {
+      const l = await db.prepare('SELECT mime, data FROM wall_logos WHERE wall_id = ?').bind(+path.split('/')[2]).first();
+      if (!l) return new Response('not found', { status: 404 });
+      return new Response(Uint8Array.from(atob(l.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': l.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
+    }
     if (path === '/live' && M === 'GET') {
       const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, t.source, t.offer_ref, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
       const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' AND u.banned = 0 ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
       // Offer pictures: match the reward to the wall's offer feed by offer ID, or by title for older rewards.
-      const wallRows = (await db.prepare('SELECT w.id, w.slug, w.name, w.color, c.body FROM walls w LEFT JOIN feed_cache c ON c.wall_id = w.id').all()).results || [];
+      const wallRows = (await db.prepare('SELECT w.id, w.slug, w.name, w.color, w.logo_v, c.body FROM walls w LEFT JOIN feed_cache c ON c.wall_id = w.id').all()).results || [];
       const wallBy = {};
       for (const w of wallRows) {
         const byId = {}, byTitle = {};
         for (const o of jparse(w.body || '[]', [])) if (o.img) { byId[o.id] = o.img; byTitle[String(o.t).toLowerCase()] = o.img; }
-        wallBy[w.slug] = { name: w.name, color: w.color, byId, byTitle };
+        wallBy[w.slug] = { name: w.name, color: w.color, logo: w.logo_v ? '/api/wall-logo/' + w.id + '?v=' + w.logo_v : '', byId, byTitle };
       }
       const pic = (r) => {
         const w = r.source && r.source.startsWith('wall:') ? wallBy[r.source.slice(5)] : null;
         if (!w) return {};
         const title = offerName(r.label).split(' · ')[0].toLowerCase();
-        return { img: w.byId[r.offer_ref] || w.byTitle[title] || '', wall: w.name, wc: w.color };
+        return { img: w.byId[r.offer_ref] || w.byTitle[title] || w.logo, wall: w.name, wc: w.color };
       };
       const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : offerName(r.label).split(' · ')[0], at: r.created_at, pending: r.status === 'pending' ? 1 : 0, ...(r.kind === 'offer' ? pic(r) : {}) }))
         .concat(paid.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: 'cashed out · ' + (METHODS[r.method]?.n || r.method), at: r.created_at, out: 1 })))
@@ -878,10 +884,20 @@ export async function onRequest({ request, env, params }) {
         }
         return json({ ok: true });
       }
+      if (/^walls\/\d+\/logo$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1];
+        if (!(await db.prepare('SELECT 1 FROM walls WHERE id = ?').bind(id).first())) return fail('Wall not found', 404);
+        if (body.remove) { await db.batch([db.prepare('DELETE FROM wall_logos WHERE wall_id = ?').bind(id), db.prepare('UPDATE walls SET logo_v = 0 WHERE id = ?').bind(id)]); return json({ ok: true }); }
+        const img = decodeImage(body.image, 200000);
+        if (!img) return fail('That logo could not be used. Try a PNG, JPG or WebP under 200 KB.');
+        const v = now();
+        await db.batch([db.prepare('INSERT INTO wall_logos(wall_id, mime, data) VALUES(?,?,?) ON CONFLICT(wall_id) DO UPDATE SET mime = excluded.mime, data = excluded.data').bind(id, img.mime, img.b64), db.prepare('UPDATE walls SET logo_v = ? WHERE id = ?').bind(v, id)]);
+        return json({ ok: true, logo_v: v });
+      }
       if (/^walls\/\d+\/(secret|delete)$/.test(a) && M === 'POST') {
         const [, id, act] = a.split('/');
         if (act === 'secret') await db.prepare('UPDATE walls SET secret = ? WHERE id = ?').bind(rand(16), +id).run();
-        else await db.prepare('DELETE FROM walls WHERE id = ?').bind(+id).run();
+        else await db.batch([db.prepare('DELETE FROM walls WHERE id = ?').bind(+id), db.prepare('DELETE FROM wall_logos WHERE wall_id = ?').bind(+id)]);
         return json({ ok: true });
       }
       if (a === 'settings' && M === 'GET') return json({ settings: s, allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
