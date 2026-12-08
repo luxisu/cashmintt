@@ -43,7 +43,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -711,9 +711,10 @@ export async function onRequest({ request, env, params }) {
       return json({ code: u.ref_code, earned: u.ref_earned, pct: s.ref_pct, list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
     }
     if (path === '/leaderboard' && M === 'GET') {
-      const since = new URL(request.url).searchParams.get('range') === 'all' ? 0 : now() - 30 * DAY;
+      const d0 = new Date(), monthStart = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1), monthEnd = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, 1);
+      const all = new URL(request.url).searchParams.get('range') === 'all', since = all ? 0 : monthStart;
       const rows = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
-      return json({ rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
+      return json({ ends: all ? 0 : monthEnd, prizes: all ? [] : [s.lb_prize_1, s.lb_prize_2, s.lb_prize_3], rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
     }
     if (path === '/cashout' && M === 'POST') {
       const method = String(body.method || ''), dest = clip(body.dest, 120), amount = Math.round(Number(body.amount));
