@@ -1,5 +1,5 @@
-// Cashmint API — Cloudflare Pages Functions + D1.
-// Bindings and variables (Cloudflare → your Pages project → Settings):
+// Cashmint API — runs inside the Cloudflare Worker (see worker.js) with a D1 database.
+// Bindings and variables (set in wrangler.toml; the Google secret in Cloudflare → Settings → Variables and Secrets):
 //   DB            D1 database binding (required)
 //   ADMIN_EMAILS  comma-separated emails that get the admin panel (required for admin)
 //   GOOGLE_CLIENT_ID      Google sign-in client ID (optional, enables "Continue with Google")

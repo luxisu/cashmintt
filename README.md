@@ -1,31 +1,24 @@
 # Cashmint
 
 A real get-paid-to site: accounts, balances, offer walls with postbacks, referrals and hand-approved cash outs.
-Runs on **Cloudflare Pages** (the `public/` folder) with **Pages Functions** (`functions/api`) and a **D1** database.
+Runs as a **Cloudflare Worker**: `worker.js` sends `/api/*` to the server code in `src/api.js` and serves everything
+else from `public/`. Data lives in a **D1** database. All settings are in `wrangler.toml`.
 Every push to `main` deploys automatically.
 
-## One-time setup (about 5 minutes)
-
-1. **Create the database.** Cloudflare dashboard → **Storage & Databases → D1 SQL Database → Create**. Name it `cashmint`.
-2. **Connect it to the site.** **Workers & Pages →** your `cashmintt` project **→ Settings → Bindings → Add → D1 database**.
-   Variable name: `DB` (exactly). Database: `cashmint`. Save.
-3. **Make yourself admin.** Same project **→ Settings → Variables and Secrets → Add**.
-   Name: `ADMIN_EMAILS`. Value: the email you'll sign up with (several? separate with commas). Save.
-4. **Redeploy.** **Deployments →** newest deployment **→ ⋯ → Retry deployment**. Bindings only apply to new deployments.
-5. Open your site, **sign up with that email**, and you'll see **Admin** in the menu.
-
-Build settings stay as they are: framework **None**, build command empty, output directory `public`.
-The database tables are created automatically on the first visit.
+## Setup
+- **Database:** the D1 database `cashmint` is connected in `wrangler.toml` (binding `DB`). Tables are created on the first visit.
+- **Admin:** emails in `ADMIN_EMAILS` (in `wrangler.toml`) get the Admin panel after they sign up.
+- **Google secret:** Cloudflare → Workers & Pages → `cashmintt` → **Settings → Variables and Secrets → Add**, type **Secret**,
+  name `GOOGLE_CLIENT_SECRET`. Secrets set there are kept across deploys.
 
 ## Google sign-in (optional)
 1. Go to console.cloud.google.com → create a project (e.g. "Cashmint").
 2. **APIs & Services → OAuth consent screen**: choose External, fill in the app name, support email and your domain, then publish the app.
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application.**
    Under *Authorized redirect URIs* add `https://YOUR-DOMAIN/api/auth/google/callback`
-   (and `https://cashmintt.pages.dev/api/auth/google/callback` if you also use that address).
+   (and your `workers.dev` address with the same path, if you also use that).
 4. Put the **Client ID** in `wrangler.toml` under `[vars]` as `GOOGLE_CLIENT_ID`.
-5. Add the **Client secret** in Cloudflare → your project → **Settings → Variables and Secrets → Add**, type **Secret**,
-   name `GOOGLE_CLIENT_SECRET`. Never put the secret in this repository.
+5. Add the **Client secret** as the Secret described above. Never put the secret in this repository.
 6. Redeploy. The "Continue with Google" button appears once both are set.
 
 ## Adding an offer wall

@@ -1,7 +1,13 @@
-# Cloudflare Pages settings. Cloudflare reads this file on every deploy.
+# Cloudflare Worker settings. Cloudflare reads this file on every deploy.
 name = "cashmintt"
-pages_build_output_dir = "public"
-compatibility_date = "2024-09-23"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
@@ -11,5 +17,5 @@ database_id = "5ee04397-a7cd-4334-b840-b1f022fc55d5"
 [vars]
 # Emails that get the Admin panel. Separate several with commas.
 ADMIN_EMAILS = "djedakro@gmail.com"
-# Google sign-in: paste the Client ID here. The client secret goes in Cloudflare as an encrypted Secret, never in this file.
+# Google sign-in client ID. The client secret goes in Cloudflare as an encrypted Secret, never in this file.
 GOOGLE_CLIENT_ID = "534520093898-238hok4tcgvjc8es6ljod5f3ir7f1ljo.apps.googleusercontent.com"
