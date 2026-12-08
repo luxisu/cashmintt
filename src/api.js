@@ -266,29 +266,35 @@ async function googleCallback(env, db, req, ip, country) {
 async function postback(db, req, slug, ip) {
   const url = new URL(req.url);
   const p = Object.fromEntries(url.searchParams);
+  let bodyText = '';
   if (req.method === 'POST') {
     const ct = req.headers.get('content-type') || '';
     try {
-      if (ct.includes('json')) Object.assign(p, await req.json());
-      else if (ct.includes('form')) Object.assign(p, Object.fromEntries(await req.formData()));
+      bodyText = await req.text();
+      if (ct.includes('json') || /^\s*\{/.test(bodyText)) {
+        const j = JSON.parse(bodyText);
+        // Accept flat fields, or fields nested one level down (e.g. {"data": {...}} or {"conversion": {...}}).
+        for (const [k, v] of Object.entries(j)) { if (v && typeof v === 'object' && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v)) if (p[k2] === undefined && typeof v2 !== 'object') p[k2] = v2; } else if (p[k] === undefined) p[k] = v; }
+      } else if (ct.includes('form') || bodyText.includes('=')) Object.assign(p, Object.fromEntries(new URLSearchParams(bodyText)));
     } catch (e) {}
   }
   const pick = (...k) => { for (const x of k) if (p[x] !== undefined && p[x] !== '') return String(p[x]); return ''; };
-  const log = async (result) => { await db.prepare('INSERT INTO postbacks(wall, ip, query, result, created_at) VALUES(?,?,?,?,?)').bind(slug, ip, clip(url.search.replace(/secret=[^&]*/, 'secret=***'), 600), result, now()).run(); };
+  const log = async (result) => { await db.prepare('INSERT INTO postbacks(wall, ip, query, result, created_at) VALUES(?,?,?,?,?)').bind(slug, ip, clip(req.method + ' ' + url.search.replace(/secret=[^&]*/, 'secret=***') + (bodyText ? ' | body: ' + bodyText.replace(/("?(secret|signature|sig|hash|key|token)"?\s*[:=]\s*"?)[^",&]*/gi, '$1***') : ''), 1500), result, now()).run(); };
   const wall = await db.prepare('SELECT * FROM walls WHERE slug = ?').bind(slug).first();
   if (!wall) { await log('unknown wall'); return new Response('unknown wall', { status: 404 }); }
   if (!safeEq(pick('secret', 'key', 'token'), wall.secret)) { await log('bad secret'); return new Response('forbidden', { status: 403 }); }
   if (wall.ips && !ipMatch(ip, wall.ips)) { await log('blocked: ip ' + ip + ' not on the allowed list'); return new Response('forbidden', { status: 403 }); }
-  const uid = parseInt(pick('uid', 'user_id', 'userid', 'user', 'subid', 'sub_id', 's1'), 10);
-  const txid = pick('tx', 'transaction_id', 'trans_id', 'txid', 'tid', 'oid', 'conversion_id');
-  const amt = parseFloat(pick('amount', 'reward', 'payout', 'points', 'currency', 'value'));
-  const status = pick('status', 'state', 'type').toLowerCase();
-  const offer = clip(pick('offer', 'offer_name', 'name', 'campaign', 'title') || wall.name, 100);
+  const uid = parseInt(pick('uid', 'user_id', 'userId', 'userid', 'user', 'subid', 'sub_id', 'sub1', 's1', 'external_user_id', 'externalUserId', 'player_id', 'member_id'), 10);
+  const txid = pick('tx', 'transaction_id', 'transactionId', 'trans_id', 'txid', 'tid', 'oid', 'conversion_id', 'conversionId', 'id', 'click_id', 'event_id');
+  const amt = parseFloat(pick('amount', 'reward', 'reward_amount', 'rewardAmount', 'user_reward', 'payout', 'points', 'currency', 'currency_amount', 'value', 'coins'));
+  const status = pick('status', 'state', 'event', 'type').toLowerCase();
+  const offer = clip(pick('offer', 'offer_name', 'offerName', 'campaign_name', 'name', 'campaign', 'title') || wall.name, 100);
   if (!uid || !txid || !Number.isFinite(amt)) { await log('missing uid, tx or amount'); return new Response('missing fields', { status: 400 }); }
   const user = await db.prepare('SELECT id, banned FROM users WHERE id = ?').bind(uid).first();
   if (!user) { await log('unknown user ' + uid); return new Response('unknown user', { status: 404 }); }
   const s = await settings(db);
-  if (REVERSE.has(status) || amt < 0) {
+  if (/^(pending|created|started|click|clicked|hold|on_hold)$/.test(status) || /\.(pending|created|clicked)$/.test(status)) { await log('ignored: status ' + status); return new Response('1'); }
+  if (REVERSE.has(status) || /reject|revers|chargeback|cancel|refund|declin/.test(status) || amt < 0) {
     const ok = await reverse(db, 'wall:' + slug, txid);
     await log(ok ? 'reversed' : 'reverse: nothing to reverse');
     return new Response('1');
