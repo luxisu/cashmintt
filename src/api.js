@@ -281,8 +281,8 @@ async function postback(db, req, slug, ip) {
       if (ct.includes('json') || /^\s*\{/.test(bodyText)) {
         const j = JSON.parse(bodyText);
         // Accept flat fields, or fields nested one level down (e.g. {"data": {...}} or {"conversion": {...}}).
-        for (const [k, v] of Object.entries(j)) { if (v && typeof v === 'object' && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v)) if (p[k2] === undefined && typeof v2 !== 'object') p[k2] = v2; } else if (p[k] === undefined) p[k] = v; }
-      } else if (ct.includes('form') || bodyText.includes('=')) Object.assign(p, Object.fromEntries(new URLSearchParams(bodyText)));
+        for (const [k, v] of Object.entries(j)) { if (v && typeof v === 'object' && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v)) if (typeof v2 !== 'object' && k2 !== 'secret' && !(k2 in j)) p[k2] = v2; } else if (k !== 'secret') p[k] = v; } // the message body wins over the URL
+      } else if (ct.includes('form') || bodyText.includes('=')) { for (const [k, v] of new URLSearchParams(bodyText)) if (k !== 'secret') p[k] = v; }
     } catch (e) {}
   }
   // Skip unfilled placeholders like {USER_ID} or [REWARD] left in the postback URL.
