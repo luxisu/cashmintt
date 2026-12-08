@@ -69,7 +69,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -193,7 +193,7 @@ const ipMatch = (ip, list) => String(list || '').split(/[\s,]+/).filter(Boolean)
 
 const LINK = /(https?:\/\/|www\.|discord\.gg|t\.me\/|\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|me|ly|co|app|site|link|info|biz|ru|tk)\b)/i;
 const ONLINE_MS = 3 * 6e4;
-async function touch(db, u) { if (now() - (u.last_seen || 0) > 6e4) await db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').bind(now(), u.id).run(); }
+async function touch(db, u, page) { page = /^[a-z0-9-]{1,30}$/.test(page || '') ? page : ''; if (now() - (u.last_seen || 0) > 6e4 || (page && page !== u.last_page)) await db.prepare('UPDATE users SET last_seen = ?, last_page = CASE WHEN ? = \'\' THEN last_page ELSE ? END WHERE id = ?').bind(now(), page, page, u.id).run(); }
 const onlineCount = async (db) => Math.max(1, (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ? AND banned = 0').bind(now() - ONLINE_MS).first()).n);
 
 async function sigOk(secret, message, header) {
@@ -738,7 +738,7 @@ export async function onRequest({ request, env, params }) {
       return json({ ok: true });
     }
     if (path === '/me' && M === 'GET') {
-      await touch(db, u);
+      await touch(db, u, new URL(request.url).searchParams.get('p'));
       { const dv = deviceOf(request), f = fpOf(request);
         if ((dv || f) && !(await db.prepare('SELECT 1 FROM logins WHERE user_id = ? AND COALESCE(device,\'\') = ? AND COALESCE(fp,\'\') = ? LIMIT 1').bind(u.id, dv, f).first())) { await recordLogin(db, request, u.id, ip, country, 'seen'); await linkCheck(env, db, u.id); } }
       await releasePending(db, s, u.id);
@@ -1002,7 +1002,7 @@ export async function onRequest({ request, env, params }) {
       const a = path.slice(7);
       if (a === 'overview' && M === 'GET') {
         const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).first()).n || 0;
-        return json({
+        return json({ online: (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').bind(now() - ONLINE_MS).first()).n, 
           users: await q('SELECT COUNT(*) AS n FROM users'),
           new7: await q('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now() - 7 * DAY),
           owed: await q('SELECT COALESCE(SUM(balance),0) AS n FROM users WHERE balance > 0'),
@@ -1027,6 +1027,18 @@ export async function onRequest({ request, env, params }) {
         }
         let pd = null; try { pd = JSON.parse((await db.prepare("SELECT v FROM settings WHERE k = 'pd_last'").first() || {}).v || 'null'); } catch (e) {}
         return json({ rows, detect: { on: !!s.auto_detect, last: pd } });
+      }
+      if (a === 'online' && M === 'GET') {
+        const rows = (await db.prepare('SELECT id, name, email, username, avatar_v, last_seen, last_page, last_ip, country, balance, lifetime, banned, trusted, frozen, linked_to, link_ok, created_at FROM users WHERE last_seen > ? ORDER BY last_seen DESC LIMIT 200').bind(now() - ONLINE_MS).all()).results || [];
+        for (const r of rows) {
+          const d = await db.prepare('SELECT info, country FROM devices WHERE user_id = ? ORDER BY last_seen DESC LIMIT 1').bind(r.id).first();
+          let i = {}; try { i = d ? JSON.parse(d.info) : {}; } catch (e) {}
+          r.device = [i.type, i.model].filter(Boolean).join(' · '); r.browser = i.browser || '';
+          r.admin = isAdmin(env, r);
+          r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n;
+        }
+        const today = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').bind(now() - DAY).first()).n;
+        return json({ rows, today, window_min: ONLINE_MS / 6e4 });
       }
       if (a === 'payout-check' && M === 'POST') {
         const r = await checkPayouts(env, db);
@@ -1054,7 +1066,7 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at, last_seen FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
         for (const r of rows) { r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
         return json({ rows });
       }
