@@ -60,3 +60,15 @@ sign-up limit per network, and which payout methods are offered.
 - Automatic payouts. Payments are sent by you.
 
 QR codes use the MIT-licensed encoder by Kazuhiko Arase (`public/qr.js`).
+
+## Partner-grade fraud protection
+
+All switchable in **Admin → Settings**:
+
+- **VPN / proxy / data-center / Tor / iCloud Private Relay blocking** for opening offers, opening offer walls and cashing out. Detection uses Cloudflare's network data for each visitor (no extra service needed). For even better detection, create a free key at proxycheck.io and add it in Cloudflare as an encrypted secret named `PROXYCHECK_KEY`.
+- **Country lock**: offers and cash outs only from the country a member signed up in (trusted members are exempt).
+- **One account per device**: sign-ups are refused from a browser/device that already has an account (admin devices are exempt).
+- **Auto-freeze withdrawals** on strong signs: sharing a device or payout address with another account, 3+ VPN attempts in 7 days, 3+ different-country attempts in 30 days, 2+ partner reversals in 30 days, or earning more than the fast-earnings limit in the first 24 hours.
+- **Rewards without a click** (a postback for someone who never opened that wall on Cashmint) are logged as a fraud signal.
+- Every signal is listed under **Fraud signals** in a member's details; members with recent signals get a red "risk" tag in the list.
+- Offer walls without an IP allowlist or signing secret show an **Unprotected** warning.

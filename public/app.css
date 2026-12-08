@@ -1739,3 +1739,5 @@ a.pd:hover{transform:translateY(-4px)}
 .annsw span.a-mint{--ac:#4cf0ae}.annsw span.a-blue{--ac:#7d96ff}.annsw span.a-gold{--ac:#ffd25c}.annsw span.a-red{--ac:#ff7b7b}.annsw span.a-purple{--ac:#b794ff}
 .annsw input:checked+span{box-shadow:inset 0 0 0 2px var(--ac);background:var(--bg3)}
 .annsw input:focus-visible+span{outline:2px solid var(--em);outline-offset:2px}
+.wunp{display:flex;align-items:flex-start;gap:6px;margin-top:6px;font-size:12.5px;font-weight:600;color:#ffb35c;line-height:1.45}
+.wunp .i{flex:none;margin-top:2px}
