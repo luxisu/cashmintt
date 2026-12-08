@@ -19,3 +19,5 @@ database_id = "5ee04397-a7cd-4334-b840-b1f022fc55d5"
 ADMIN_EMAILS = "djedakro@gmail.com"
 # Google sign-in client ID. The client secret goes in Cloudflare as an encrypted Secret, never in this file.
 GOOGLE_CLIENT_ID = "534520093898-238hok4tcgvjc8es6ljod5f3ir7f1ljo.apps.googleusercontent.com"
+# Cloudflare Turnstile bot check: paste the site key here. The secret key goes in Cloudflare as a Secret named TURNSTILE_SECRET.
+TURNSTILE_SITE_KEY = ""

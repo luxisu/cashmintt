@@ -4,6 +4,8 @@
 //   ADMIN_EMAILS  comma-separated emails that get the admin panel (required for admin)
 //   GOOGLE_CLIENT_ID      Google sign-in client ID (optional, enables "Continue with Google")
 //   GOOGLE_CLIENT_SECRET  Google sign-in client secret (add as an encrypted Secret, never in the repo)
+//   TURNSTILE_SITE_KEY    Cloudflare Turnstile site key (optional, adds bot protection to sign-up and log-in)
+//   TURNSTILE_SECRET      Cloudflare Turnstile secret key (add as an encrypted Secret)
 // Money is stored as whole cents (integers) everywhere.
 
 const SCHEMA = [
@@ -17,9 +19,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS postbacks(id INTEGER PRIMARY KEY AUTOINCREMENT, wall TEXT, ip TEXT, query TEXT, result TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS daily(user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(user_id, day))`,
+  `CREATE TABLE IF NOT EXISTS logins(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, ip TEXT, device TEXT, country TEXT, ua TEXT, kind TEXT, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS logins_user ON logins(user_id)`,
+  `CREATE INDEX IF NOT EXISTS logins_ip ON logins(ip)`,
+  `CREATE INDEX IF NOT EXISTS logins_device ON logins(device)`,
+  `CREATE INDEX IF NOT EXISTS cashouts_dest ON cashouts(dest)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, methods: 'paypal,btc,ltc,eth,usdt,amazon' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon' };
+// Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
+const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
+const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
 const METHODS = {
   paypal: { n: 'PayPal', v: 'email' }, visa: { n: 'Prepaid Visa', v: 'email' }, amazon: { n: 'Amazon gift card', v: 'email' },
   btc: { n: 'Bitcoin', v: /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/ },
@@ -36,7 +46,9 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch (e) {} // already added
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
+    try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
+  }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
   schemaReady = true;
 }
@@ -80,6 +92,38 @@ async function newSession(db, userId) {
   await db.prepare('INSERT INTO sessions(token, user_id, expires_at) VALUES(?, ?, ?)').bind(t, userId, now() + 30 * DAY).run();
   return t;
 }
+
+const deviceOf = (req) => { const d = cookies(req).cm_d || ''; return /^[a-f0-9]{32}$/.test(d) ? d : ''; };
+async function recordLogin(db, req, userId, ip, country, kind) {
+  await db.prepare('INSERT INTO logins(user_id, ip, device, country, ua, kind, created_at) VALUES(?,?,?,?,?,?,?)').bind(userId, ip, deviceOf(req), country, clip(req.headers.get('user-agent'), 200), kind, now()).run();
+}
+// Other accounts that share a network, a browser/device, or a payout address with this one.
+async function linkedAccounts(db, userId) {
+  const rows = (await db.prepare(`
+    SELECT DISTINCT l2.user_id AS id, 'network' AS why FROM logins l1 JOIN logins l2 ON l2.ip = l1.ip AND l2.user_id != l1.user_id WHERE l1.user_id = ?1 AND l1.ip != ''
+    UNION SELECT DISTINCT u2.id, 'network' FROM users u1 JOIN users u2 ON u2.signup_ip = u1.signup_ip AND u2.id != u1.id WHERE u1.id = ?1 AND u1.signup_ip != ''
+    UNION SELECT DISTINCT l2.user_id, 'device' FROM logins l1 JOIN logins l2 ON l2.device = l1.device AND l2.user_id != l1.user_id WHERE l1.user_id = ?1 AND l1.device != ''
+    UNION SELECT DISTINCT c2.user_id, 'payout' FROM cashouts c1 JOIN cashouts c2 ON lower(c2.dest) = lower(c1.dest) AND c2.user_id != c1.user_id WHERE c1.user_id = ?1 AND c1.status != 'cancelled' AND c2.status != 'cancelled'`).bind(userId).all()).results || [];
+  const by = {};
+  for (const r of rows) (by[r.id] = by[r.id] || new Set()).add(r.why);
+  const ids = Object.keys(by).map(Number).slice(0, 25);
+  const out = [];
+  for (const id of ids) {
+    const u = await db.prepare('SELECT id, email, name, banned, lifetime FROM users WHERE id = ?').bind(id).first();
+    if (u) out.push({ ...u, why: [...by[id]] });
+  }
+  return out;
+}
+async function turnstileOk(env, token, ip) {
+  if (!(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET)) return true;
+  if (!token) return false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: String(token).slice(0, 2048), remoteip: ip || '' }) });
+    const j = await r.json();
+    return !!j.success;
+  } catch (e) { return false; }
+}
+const ipMatch = (ip, list) => String(list || '').split(/[\s,]+/).filter(Boolean).some((x) => (x.endsWith('*') || x.endsWith('.') ? ip.startsWith(x.replace(/\*$/, '')) : ip === x));
 
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
@@ -171,6 +215,8 @@ async function googleCallback(env, db, req, ip, country) {
   if (c.aud !== env.GOOGLE_CLIENT_ID || !['accounts.google.com', 'https://accounts.google.com'].includes(c.iss) || c.exp * 1000 < now() || !c.sub) return bad('Google sign-in failed. Please try again.');
   if (!c.email || !(c.email_verified === true || c.email_verified === 'true')) return bad('Your Google account needs a verified email address.');
   const s = await settings(db), email = String(c.email).toLowerCase(), sub = String(c.sub);
+  const existing = await db.prepare('SELECT 1 FROM users WHERE google_sub = ? OR email = ?').bind(sub, email).first();
+  if (!existing && s.block_disposable && disposable(email)) return bad('Please use a permanent email address.');
   let u = await db.prepare('SELECT * FROM users WHERE google_sub = ?').bind(sub).first();
   if (!u) {
     u = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
@@ -185,6 +231,7 @@ async function googleCallback(env, db, req, ip, country) {
   }
   if (u.banned) return bad('This account has been suspended. Contact support.');
   await db.prepare('UPDATE users SET last_ip = ? WHERE id = ?').bind(ip, u.id).run();
+  await recordLogin(db, req, u.id, ip, country, 'google');
   const t = await newSession(db, u.id);
   return redirectTo('/#earn', [clear, sessCookie(t, 30 * 86400)]);
 }
@@ -205,6 +252,7 @@ async function postback(db, req, slug, ip) {
   const wall = await db.prepare('SELECT * FROM walls WHERE slug = ?').bind(slug).first();
   if (!wall) { await log('unknown wall'); return new Response('unknown wall', { status: 404 }); }
   if (!safeEq(pick('secret', 'key', 'token'), wall.secret)) { await log('bad secret'); return new Response('forbidden', { status: 403 }); }
+  if (wall.ips && !ipMatch(ip, wall.ips)) { await log('blocked: ip ' + ip + ' not on the allowed list'); return new Response('forbidden', { status: 403 }); }
   const uid = parseInt(pick('uid', 'user_id', 'userid', 'user', 'subid', 'sub_id', 's1'), 10);
   const txid = pick('tx', 'transaction_id', 'trans_id', 'txid', 'tid', 'oid', 'conversion_id');
   const amt = parseFloat(pick('amount', 'reward', 'payout', 'points', 'currency', 'value'));
@@ -252,7 +300,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT slug, name, kind, color FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ google: googleOn(env), min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
+      return json({ google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
     }
     if (path === '/live' && M === 'GET') {
       const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.created_at, u.name FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND t.kind IN ('offer','referral') ORDER BY t.id DESC LIMIT 20").all()).results || [];
@@ -270,18 +318,22 @@ export async function onRequest({ request, env, params }) {
       if (!EMAIL.test(email)) return fail('Enter a valid email address.');
       if (pw.length < 8 || !/\d/.test(pw) || pw.length > 200) return fail('Use at least 8 characters, including a number.');
       if (!body.terms) return fail('Please confirm you are 18+ and agree to the terms.');
+      if (s.block_disposable && disposable(email)) return fail('Please use a permanent email address, not a temporary inbox.');
+      if (!(await turnstileOk(env, body.turnstile, ip))) return fail('Please complete the security check and try again.');
       if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail('An account with this email already exists. Log in instead.');
       if (await signupLimited(db, s, ip)) return fail('Too many accounts were created from this network today. Try again tomorrow.', 429);
       let referrer = null;
       if (ref) { referrer = await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(ref).first(); if (!referrer) return fail('That referral code does not exist.'); }
       const salt = rand(16), pass = await hashPw(pw, salt);
       const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: referrer && referrer.id, ip, country }) };
+      await recordLogin(db, request, u.id, ip, country, 'signup');
       const t = await newSession(db, u.id);
       const me = await db.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first();
       return json({ user: publicUser(env, me) }, 200, { 'set-cookie': sessCookie(t, 30 * 86400) });
     }
     if (path === '/login' && M === 'POST') {
       const email = clip(body.email, 120).toLowerCase(), pw = String(body.password || '');
+      if (!(await turnstileOk(env, body.turnstile, ip))) return fail('Please complete the security check and try again.');
       const u = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
       if (u && u.locked_until > now()) return fail('Too many attempts. Try again in a few minutes.', 429);
       if (!u || !u.pass || !safeEq(await hashPw(pw, u.salt), u.pass)) {
@@ -290,6 +342,7 @@ export async function onRequest({ request, env, params }) {
       }
       if (u.banned) return fail('This account has been suspended. Contact support.', 403);
       await db.prepare('UPDATE users SET fails = 0, locked_until = 0, last_ip = ? WHERE id = ?').bind(ip, u.id).run();
+      await recordLogin(db, request, u.id, ip, country, 'login');
       const t = await newSession(db, u.id);
       return json({ user: publicUser(env, u) }, 200, { 'set-cookie': sessCookie(t, 30 * 86400) });
     }
@@ -346,11 +399,17 @@ export async function onRequest({ request, env, params }) {
       const me = METHODS[method];
       if (me.v === 'email' ? !EMAIL.test(dest) : !me.v.test(dest)) return fail(me.v === 'email' ? 'Enter a valid email address.' : 'That is not a valid ' + me.n + ' address.');
       if (!Number.isInteger(amount) || amount < s.min_cashout) return fail('The minimum cash out is $' + (s.min_cashout / 100).toFixed(2) + '.');
+      if (s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) return fail('New accounts can cash out ' + s.min_account_hours + ' hours after signing up.');
+      if (s.max_cashouts_day > 0) {
+        const today_n = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','paid') AND created_at > ?").bind(u.id, now() - DAY).first()).n;
+        if (today_n >= s.max_cashouts_day) return fail('You can cash out ' + s.max_cashouts_day + ' times per day. Try again tomorrow.');
+      }
+      if (s.block_shared_payout && (await db.prepare("SELECT 1 FROM cashouts WHERE lower(dest) = lower(?) AND user_id != ? AND status != 'cancelled'").bind(dest, u.id).first())) return fail('This payout address is already used by another account. Contact support if this is a mistake.');
       const open = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'requested'").bind(u.id).first()).n;
       if (open >= 3) return fail('You already have 3 cash outs waiting. Wait for those to be paid first.');
       const r = await db.prepare('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, u.id, amount).run();
       if (!r.meta || !r.meta.changes) return fail('Your balance is too low for that amount.');
-      const c = await db.prepare("INSERT INTO cashouts(user_id, method, dest, amount, status, created_at, updated_at) VALUES(?,?,?,?,'requested',?,?) RETURNING id").bind(u.id, method, dest, amount, now(), now()).first();
+      const c = await db.prepare("INSERT INTO cashouts(user_id, method, dest, amount, status, created_at, updated_at, ip, country) VALUES(?,?,?,?,'requested',?,?,?,?) RETURNING id").bind(u.id, method, dest, amount, now(), now(), ip, country).first();
       await db.prepare("INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at) VALUES(?, 'cashout', ?, 'pending', 'cashout', ?, ?, ?)").bind(u.id, -amount, 'c:' + c.id, 'Cash out · ' + me.n, now()).run();
       return json({ ok: true, id: c.id });
     }
@@ -396,7 +455,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'cashouts' && M === 'GET') {
         const st = new URL(request.url).searchParams.get('status') || 'requested';
-        const rows = (await db.prepare("SELECT c.*, u.email, u.name, u.lifetime, u.signup_ip, u.country, u.created_at AS joined, (SELECT COUNT(*) FROM users x WHERE x.signup_ip = u.signup_ip AND x.signup_ip != '' AND x.id != u.id) AS same_ip FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = ? ORDER BY c.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
+        const rows = (await db.prepare("SELECT c.*, u.email, u.name, u.lifetime, u.signup_ip, u.country AS signup_country, u.created_at AS joined, u.banned FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = ? ORDER BY c.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
+        for (const r of rows) {
+          r.linked = await linkedAccounts(db, r.user_id);
+          r.age_hours = Math.floor((r.created_at - r.joined) / 36e5);
+          const prev = await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'paid'").bind(r.user_id).first();
+          r.paid_before = prev.n;
+        }
         return json({ rows });
       }
       if (/^cashouts\/\d+$/.test(a) && M === 'POST') {
@@ -412,8 +477,17 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, signup_ip, country, created_at, (SELECT COUNT(*) FROM users x WHERE x.signup_ip = users.signup_ip AND x.signup_ip != '' AND x.id != users.id) AS same_ip FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        for (const r of rows) r.linked = (await linkedAccounts(db, r.id)).length;
         return json({ rows });
+      }
+      if (/^users\/\d+$/.test(a) && M === 'GET') {
+        const id = +a.split('/')[1];
+        const user = await db.prepare('SELECT id, email, name, balance, lifetime, ref_earned, banned, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        if (!user) return fail('Member not found', 404);
+        const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
+        const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
+        return json({ user, linked: await linkedAccounts(db, id), logins, cashouts });
       }
       if (/^users\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1];
@@ -441,12 +515,14 @@ export async function onRequest({ request, env, params }) {
         if (name.length < 2) return fail('Give the wall a name.');
         if (!/^https:\/\//.test(url) || !url.includes('{uid}')) return fail('The wall link must start with https:// and contain {uid} where the user ID goes.');
         if (!(rate > 0 && rate <= 100)) return fail('Enter how many dollars one unit of the wall\'s currency is worth, like 0.001.');
+        const ips = clip(body.ips, 1000).split(/[\s,]+/).filter(Boolean).join(', ');
+        if (ips && !/^[0-9a-fA-F:.*,\s]+$/.test(ips)) return fail('Allowed IPs should look like 1.2.3.4, separated by commas.');
         if (body.id) {
-          await db.prepare('UPDATE walls SET name = ?, url = ?, kind = ?, color = ?, usd_per_unit = ?, enabled = ?, sort = ? WHERE id = ?').bind(name, url, kind, color, rate, body.enabled ? 1 : 0, Number(body.sort) || 0, body.id).run();
+          await db.prepare('UPDATE walls SET name = ?, url = ?, kind = ?, color = ?, usd_per_unit = ?, enabled = ?, sort = ?, ips = ? WHERE id = ?').bind(name, url, kind, color, rate, body.enabled ? 1 : 0, Number(body.sort) || 0, ips, body.id).run();
         } else {
           let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wall';
           if (await db.prepare('SELECT 1 FROM walls WHERE slug = ?').bind(slug).first()) slug += '-' + rand(2);
-          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at) VALUES(?,?,?,?,?,?,?,1,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now()).run();
+          await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips) VALUES(?,?,?,?,?,?,?,1,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips).run();
         }
         return json({ ok: true });
       }

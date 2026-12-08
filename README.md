@@ -21,6 +21,17 @@ Every push to `main` deploys automatically.
 5. Add the **Client secret** as the Secret described above. Never put the secret in this repository.
 6. Redeploy. The "Continue with Google" button appears once both are set.
 
+## Fraud protection
+- **Linked accounts:** every sign-up and login records the network (IP), country and a browser ID. The cash out queue flags
+  members who share a payout address, a browser/device or a network with other accounts, accounts linked to banned ones,
+  country changes and brand-new accounts. **Details** shows linked accounts and login history, with one-click bans.
+- **Cash out rules (Admin → Settings):** wait time for new accounts (default 24 hours), cash outs per day (default 2),
+  blocking payout addresses already used by another account (on), blocking temporary email services (on).
+- **Postback IPs:** each offer wall can be limited to the IPs its postbacks come from (Admin → Offer walls → Edit).
+- **Bot check (Cloudflare Turnstile, optional):** Cloudflare dashboard → **Turnstile → Add widget**, add your domain, mode
+  *Managed*. Put the **site key** in `wrangler.toml` as `TURNSTILE_SITE_KEY`, and add the **secret key** as a Secret named
+  `TURNSTILE_SECRET` (Settings → Variables and Secrets). The check appears on sign-up and log-in once both are set.
+
 ## Adding an offer wall
 Apply as a publisher with offer wall companies (for example BitLabs, CPX Research, AdGate, Lootably, Torox).
 Once approved:
