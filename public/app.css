@@ -1363,3 +1363,67 @@ a.lc:hover{border-color:var(--line2)}
 .wlprev img{max-width:100%;max-height:100%;object-fit:contain}
 .lcic img{background:#fff}
 .ib2.dsc:hover{color:#fff;background:#5865F2}
+
+/* ================= motion layer ================= */
+:root{--ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.34,1.4,.64,1)}
+html{scroll-behavior:smooth}
+/* page entrance: content blocks rise in one after another */
+#main.enter>*{animation:rise .55s var(--ease) both}
+#main.enter>*:nth-child(2){animation-delay:.06s}
+#main.enter>*:nth-child(3){animation-delay:.12s}
+#main.enter>*:nth-child(4){animation-delay:.18s}
+#main.enter>*:nth-child(5){animation-delay:.24s}
+#main.enter>*:nth-child(n+6){animation-delay:.3s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+/* grids of cards cascade inside the block */
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*{animation:pop .5s var(--ease) both}
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*:nth-child(2){animation-delay:.1s}
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*:nth-child(3){animation-delay:.15s}
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*:nth-child(4){animation-delay:.2s}
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*:nth-child(5){animation-delay:.25s}
+#main.enter :is(.pg4,.og4,.cm4g,.mgrid,.kpis,.pstats)>*:nth-child(n+6){animation-delay:.3s}
+@keyframes pop{from{opacity:0;transform:translateY(12px) scale(.97)}}
+/* cards: soft lift with a spring */
+.pt4,.cm4,.cm,.cm2,.oc2,.oc3,.mk-card,.meth,.chip,.wall,.hcat,.sc{transition:transform .35s var(--spring),box-shadow .3s var(--ease),background-color .2s,filter .2s}
+.pt4:hover,.cm4:hover{transform:translateY(-5px);box-shadow:0 18px 36px -12px rgba(0,0,0,.55)}
+.oc3:hover,.oc2:hover{transform:translateY(-5px);box-shadow:inset 0 0 0 1px var(--line2),0 18px 36px -12px rgba(0,0,0,.55)}
+.cm:hover,.cm2:hover,.mk-card:hover{transform:translateY(-4px)}
+.pt4:active,.cm4:active,.oc3:active,.oc2:active,.cm:active,.mk-card:active{transform:translateY(-1px) scale(.985);transition-duration:.12s}
+.oc3 img,.oc2 img,.pt4 .wlogo img{transition:transform .5s var(--ease)}
+.oc3:hover img,.oc2:hover img{transform:scale(1.05)}
+.pt4:hover .wlogo img{transform:scale(1.04)}
+/* buttons and icon buttons */
+.btn,.ib,.ib2,.bal2,.cbtn,.seg button,.mk-cats button{transition:transform .25s var(--spring),background-color .2s,color .2s,box-shadow .2s,filter .2s}
+.btn:hover{filter:brightness(1.06)}
+.btn:active,.ib:active,.ib2:active,.bal2:active,.seg button:active,.mk-cats button:active{transform:scale(.95);transition-duration:.1s}
+.sbl{transition:background-color .2s var(--ease),color .2s,transform .25s var(--ease)}
+.sbl:hover{transform:translateX(3px)}
+.sbl.cur:hover{transform:none}
+.bnav3 a,.bnav3 button{transition:color .2s,transform .25s var(--spring)}
+.bnav3 a:active,.bnav3 button:active{transform:scale(.92)}
+/* balance count-up glow */
+[data-b=bal].bump{animation:bump .9s var(--ease)}
+@keyframes bump{30%{color:#4cf0ae;text-shadow:0 0 18px rgba(76,240,174,.55)}}
+/* progress bars fill from empty on entry */
+#main.enter .prog i{animation:fill 1s var(--ease) .15s both}
+@keyframes fill{from{width:0}}
+/* dialogs, menus and toasts leave smoothly */
+.ov.out{animation:fdout .18s ease-in forwards}
+.ov.out .dlg{animation:dlgout .18s ease-in forwards}
+@keyframes fdout{to{opacity:0}}
+@keyframes dlgout{to{opacity:0;transform:translateY(8px) scale(.98)}}
+@media(max-width:640px){.ov.out .dlg{animation:sheetout .2s ease-in forwards}@keyframes sheetout{to{transform:translateY(60px);opacity:0}}}
+.dlg{animation-timing-function:var(--ease)}
+.toast{animation:tin .35s var(--spring)}
+@keyframes tin{from{opacity:0;transform:translateY(12px) scale(.96)}}
+.toast.out{animation:tout .25s ease-in forwards}
+@keyframes tout{to{opacity:0;transform:translateY(8px) scale(.97)}}
+.menu{animation-timing-function:var(--ease)!important}
+/* landing: hero rises in, sections reveal on scroll */
+.lhero .lw2>*{animation:rise .7s var(--ease) both}
+.lhero .lw2>*:nth-child(2){animation-delay:.12s}
+.rv-on .lsec4.rv{opacity:0;transform:translateY(28px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.rv-on .lsec4.rv.in{opacity:1;transform:none}
+/* skeletons fade into content */
+.sk{transition:opacity .2s}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.rv-on .lsec4.rv{opacity:1;transform:none}.pt4:hover,.cm4:hover,.oc3:hover,.oc2:hover,.cm:hover,.cm2:hover,.mk-card:hover,.sbl:hover{transform:none}}

@@ -61,9 +61,14 @@ async function loadCfg(){try{CFG=await api('/config')}catch(e){}}
 async function loadLive(){try{LIVE=(await api('/live')).feed||[]}catch(e){LIVE=[]}}
 
 /* ---------- ui bits ---------- */
-function toast(msg,kind=''){const t=document.createElement('div');t.className='toast '+kind;t.innerHTML=I(kind==='bad'?'info':kind==='info'?'info':'check',17,2)+`<span>${esc(msg)}</span>`;TO.append(t);setTimeout(()=>t.remove(),3800)}
+function toast(msg,kind=''){const t=document.createElement('div');t.className='toast '+kind;t.innerHTML=I(kind==='bad'?'info':kind==='info'?'info':'check',17,2)+`<span>${esc(msg)}</span>`;TO.append(t);setTimeout(()=>t.classList.add('out'),3550);setTimeout(()=>t.remove(),3800)}
 function dlg(title,sub,body){OV.className='ov center';OV.innerHTML=`<div class="dlg cdlg" role="dialog" aria-modal="true" aria-label="${esc(String(title).replace(/<[^>]+>/g,''))}"><div class="dh"><div><h2 style="font-size:20px">${title}</h2>${sub?`<p>${sub}</p>`:''}</div><button class="ib" data-act="close" aria-label="Close">${I('x',18,2)}</button></div><div class="db">${body}</div></div>`;OV.hidden=false;setTimeout(()=>{const f=OV.querySelector('input,select,textarea');f&&matchMedia('(min-width:700px)').matches&&f.focus()},30)}
-function closeDlg(){OV.hidden=true;OV.innerHTML=''}
+function closeDlg(){if(OV.hidden)return;if(matchMedia('(prefers-reduced-motion: reduce)').matches){OV.hidden=true;OV.innerHTML='';return}OV.classList.add('out');setTimeout(()=>{if(!OV.classList.contains('out'))return;OV.hidden=true;OV.innerHTML='';OV.classList.remove('out')},190)}
+/* motion helpers */
+let lastBal=null;
+let balNow=null;
+function animBal(){if(!ME){lastBal=null;return}const to=ME.balance,from=lastBal;if(from===to&&balNow!=null){$$('[data-b=bal]').forEach(x=>x.textContent=$c(balNow));return}lastBal=to;if(from==null||from===to||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const els=()=>$$('[data-b=bal]');els().forEach(x=>{x.textContent=$c(from);x.classList.remove('bump');void x.offsetWidth;x.classList.add('bump')});const t0=performance.now(),D=900;const step=t=>{const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);if(lastBal!==to){return}balNow=k<1?from+(to-from)*e:null;els().forEach(x=>x.textContent=$c(from+(to-from)*e));if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step)}
+function revealLanding(){const s=$$('.lsec4');if(!s.length||!('IntersectionObserver'in window))return;document.body.classList.add('rv-on');const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{rootMargin:'0px 0px -8% 0px'});s.forEach(x=>{const r=x.getBoundingClientRect();if(r.top<innerHeight*.92)return;x.classList.add('rv');io.observe(x)})}
 const errBox=m=>`<div class="alert a-bad" role="alert">${I('info',16)}<span>${esc(m)}</span></div>`;
 const emptyS=(ic,t,p,btn='')=>`<div class="empty"><span class="eg">${I(ic,20)}</span><b>${t}</b><p>${p}</p>${btn}</div>`;
 const ST={approved:['t-ok','Approved'],pending:['t-pe','Pending'],reversed:['t-bad','Reversed'],requested:['t-pe','Requested'],paid:['t-ok','Paid'],rejected:['t-bad','Rejected'],forfeited:['t-bad','Forfeited'],cancelled:['','Cancelled']};
@@ -297,11 +302,11 @@ async function render(keep){let r=location.hash.slice(1)||'';const prev=route;
  if(r==='admin'&&!ME?.admin)r='earn';
  route=r;
  if(SETUP){app.innerHTML=`<div class="lw2" style="padding-block:80px"><div class="sf" style="padding:28px;max-width:640px">${wordmark(32)}<h1 style="margin-top:24px;font-size:26px">Almost ready</h1><p class="mut" style="margin-top:8px">${esc(SETUP)}</p></div></div>`;return}
- if(PUB.includes(r)){document.title=r==='login'?'Log in · Cashmint':'Cashmint · Get paid to play, test and share';app.innerHTML=landing(r);mountTS();if(r!=='welcome'&&prev!==r){const a=$('#auth');a&&a.scrollIntoView({block:'center'})}else if(!keep)scrollTo(0,0);return}
+ if(PUB.includes(r)){document.title=r==='login'?'Log in · Cashmint':'Cashmint · Get paid to play, test and share';app.innerHTML=landing(r);mountTS();revealLanding();if(r!=='welcome'&&prev!==r){const a=$('#auth');a&&a.scrollIntoView({block:'center'})}else if(!keep)scrollTo(0,0);return}
  document.title=(r.startsWith('w-')?'Offer wall':r.startsWith('u-')?'Profile':TITLES[r])+' · Cashmint';
  const key=r.startsWith('w-')?'wall':r.startsWith('u-')?'profile':r;
  if(!keep||!app.querySelector('#main'))app.innerHTML=shell(r,`<div class="ph4"><div><span class="sk" style="width:220px;height:30px"></span><span class="sk" style="width:320px;height:16px;margin-top:10px"></span></div></div><span class="sk" style="height:220px;border-radius:24px"></span>`);
- try{const d=L[key]?await L[key](r.slice(2)):null;if(route!==r)return;app.innerHTML=shell(r,V[key](d||{}))}
+ try{const d=L[key]?await L[key](r.slice(2)):null;if(route!==r)return;app.innerHTML=shell(r,V[key](d||{}));if(!keep||prev!==r)$('#main')?.classList.add('enter');animBal()}
  catch(e){if(e.status===401){ME=null;return render()}if(route===r)app.innerHTML=shell(r,`<div class="sf">${emptyS('info','Couldn\'t load this page',esc(e.message),'<button class="btn sm" data-act="reload">Try again</button>')}</div>`)}
  if(!keep&&prev!==r)scrollTo(0,0)}
 async function refresh(){await loadMe();render(true)}
@@ -448,7 +453,7 @@ let aqT=0;document.addEventListener('input',e=>{if(e.target.id==='a-q'){clearTim
 document.addEventListener('change',e=>{if(e.target.id==='a-sort'){aSort=e.target.value;app.innerHTML=shell(route,V.offers({offers:OFS}))}});
 addEventListener('hashchange',()=>{authErr='';closeDlg();render()});
 setInterval(async()=>{if(document.hidden)return;await loadLive();const t=$('.lv');if(t){const n=document.createElement('div');n.innerHTML=liveStrip();t.replaceWith(n.firstElementChild)}},30000);
-setInterval(async()=>{if(document.hidden||!ME)return;const b=ME.balance,pd=ME.pending;await loadMe();if(!ME)return;if(ME.balance!==b)$$('[data-b=bal]').forEach(x=>x.textContent=$c(ME.balance));noteCheck();if((ME.balance!==b||ME.pending!==pd)&&['earn','cashout','history'].includes(route)&&OV.hidden&&!CHAT.open&&!document.activeElement?.matches('input,textarea,select'))render(true)},15000);
+setInterval(async()=>{if(document.hidden||!ME)return;const b=ME.balance,pd=ME.pending;await loadMe();if(!ME)return;if(ME.balance!==b)animBal();noteCheck();if((ME.balance!==b||ME.pending!==pd)&&['earn','cashout','history'].includes(route)&&OV.hidden&&!CHAT.open&&!document.activeElement?.matches('input,textarea,select'))render(true)},15000);
 
 
 /* ================= chat bubble: global chat + private support ================= */
