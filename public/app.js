@@ -71,7 +71,7 @@ async function copyText(v){try{await navigator.clipboard.writeText(v);toast('Cop
 const liveStrip=()=>`<div class="lv" aria-label="Live activity"><div class="in"><span class="tag2"><i></i>LIVE</span>${LIVE.length?`<div class="lvt" id="lvt">${LIVE.map(e=>`<div class="lc" title="${esc(when(e.at))}">${AV(e.n,30)}<span><b>${esc(e.n)}</b> ${esc(e.label)}</span><span class="a">${e.out?$c(e.amount):'+'+$c(e.amount)}</span></div>`).join('')}</div>`:'<span class="none">Rewards and cashouts show up here as they happen.</span>'}</div></div>`;
 
 /* ---------- shell ---------- */
-const SBN=[['earn','Earn','earn'],['cashout','Cash out','wallet'],['history','History','list'],['referrals','Invite friends','users'],['leaderboard','Leaderboard','trophy']];
+const SBN=[['earn','Earn','earn'],['offers','Offers','star'],['surveys','Surveys','survey'],['cashout','Cash out','wallet'],['history','History','list'],['referrals','Invite friends','users'],['leaderboard','Leaderboard','trophy']];
 const SBN2=[['account','Settings','user'],['support','Help','help']];
 function shell(r,body){const fr=frac$(),wallR=r.startsWith('w-');
  const lk=([id,nm,ic])=>`<a class="sbl ${r===id||(id==='earn'&&wallR)?'cur':''}" href="#${id}">${I(ic,20)}${nm}</a>`;
@@ -82,7 +82,7 @@ function shell(r,body){const fr=frac$(),wallR=r.startsWith('w-');
   <a class="btn cbtn" href="#cashout">Cash out</a>
   <a class="ib2 hide-s" href="#account" aria-label="Account">${AV(ME.name,30)}</a></div></div></header>
   ${liveStrip()}<main class="mn2" id="main">${body}</main></div></div>
- <nav class="bnav3" aria-label="Primary"><a href="#earn" class="${r==='earn'||wallR?'cur':''}">${I('home',22)}Earn</a><a href="#history" class="${r==='history'?'cur':''}">${I('list',22)}History</a><a href="#cashout" class="bfab ${r==='cashout'?'cur':''}"><span class="o">${I('wallet',26,2)}</span>Cash out</a><a href="#referrals" class="${r==='referrals'?'cur':''}">${I('users',22)}Invite</a><button data-act="more" class="${['leaderboard','account','support','admin'].includes(r)?'cur':''}">${I('menu',22)}More</button></nav>`}
+ <nav class="bnav3" aria-label="Primary"><a href="#earn" class="${r==='earn'||wallR?'cur':''}">${I('home',22)}Earn</a><a href="#offers" class="${r==='offers'?'cur':''}">${I('star',22)}Offers</a><a href="#cashout" class="bfab ${r==='cashout'?'cur':''}"><span class="o">${I('wallet',26,2)}</span>Cash out</a><a href="#surveys" class="${r==='surveys'?'cur':''}">${I('survey',22)}Surveys</a><button data-act="more" class="${['history','referrals','leaderboard','account','support','admin'].includes(r)?'cur':''}">${I('menu',22)}More</button></nav>`}
 const ph=(t,sub,act='')=>`<div class="ph4"><div><h1>${t}</h1>${sub?`<p>${sub}</p>`:''}</div>${act}</div>`;
 
 /* ---------- earn ---------- */
@@ -97,6 +97,12 @@ V.earn=()=>{const first=(ME.name||'').split(/\s+/)[0],ow=CFG.walls.filter(w=>w.k
  <section><div class="sh4"><div><h2>Offer walls</h2><p>Play games, try apps and sign up for services. Each partner has its own list.</p></div></div>${ow.length?`<div class="pg4">${ow.map(wtile).join('')}</div>`:`<div class="sf">${none}</div>`}</section>
  ${sw.length?`<section><div class="sh4"><div><h2>Survey walls</h2><p>Share your opinion. Most surveys take under 15 minutes.</p></div></div><div class="pg4">${sw.map(wtile).join('')}</div></section>`:''}
  <div class="inv4"><div style="display:flex;align-items:center;gap:20px"><span class="pct">${CFG.ref_pct}%</span><div><h3>Invite friends, earn forever</h3><p>You get ${CFG.ref_pct}% of what your friends earn from offers. Your code: <b>${esc(ME.ref_code)}</b></p></div></div><a class="btn" href="#referrals">Invite friends</a></div>`};
+
+/* ---------- offers + surveys ---------- */
+const wallPage=(kind)=>{const l=CFG.walls.filter(w=>kind==='surveys'?w.kind==='surveys':w.kind!=='surveys'),off=kind!=='surveys';
+ const how=`<div class="qt4" style="margin-top:20px">${(off?[['game','Pick an offer','Open a wall and choose a game, app or sign-up. The reward is shown before you start.'],['check','Finish the steps','Use a new account with the partner and keep ad blockers off so it tracks.'],['wallet','Get paid automatically','The reward lands in your balance when the partner confirms it.']]:[['survey','Pick a survey','Open a survey wall and choose one. Time and reward are shown up front.'],['check','Answer honestly','Rushed or inconsistent answers get screened out.'],['wallet','Get paid automatically','The reward lands in your balance when the partner confirms it.']]).map(([ic,t,p])=>`<div class="qt" style="grid-template-columns:48px minmax(0,1fr)">${G(ic==='check'?'daily':ic==='wallet'?'bonus':ic,48)}<span><b>${t}</b><small>${p}</small></span></div>`).join('')}</div>`;
+ return ph(off?'Offers':'Surveys',off?'Games, apps and sign-ups from our offer wall partners. Each wall has its own list of offers.':'Paid surveys from our survey partners. Most take under 15 minutes.')+(l.length?`<div class="pg4">${l.map(wtile).join('')}</div>`:`<div class="sf">${emptyS(off?'star':'survey',off?'Offer walls are on the way':'Survey walls are on the way','New ways to earn are being added. Check back soon.',ME.admin?'<a class="btn sm" href="#admin" data-act="atab" data-v="walls">Add one in Admin</a>':'')}</div>`)+how};
+V.offers=()=>wallPage('offers');V.surveys=()=>wallPage('surveys');
 
 /* ---------- offer wall ---------- */
 L.wall=async slug=>api('/wall/'+encodeURIComponent(slug));
@@ -193,7 +199,7 @@ function landing(r){const card=r==='login'?`<h2>Welcome <b>back</b></h2><p class
  <footer class="ft4"><div class="lw2"><div>${wordmark(28)}<p style="margin-top:10px">© ${new Date().getFullYear()} Cashmint. You must be 18 or older to use Cashmint.</p></div><div class="lk"><a href="#login">Log in</a><a href="#signup">Sign up</a><span>${esc(SUPPORT)}</span></div></div></footer>`}
 
 /* ---------- router ---------- */
-const TITLES={earn:'Earn',cashout:'Cash out',history:'History',referrals:'Invite friends',leaderboard:'Leaderboard',account:'Settings',support:'Help',admin:'Admin'};
+const TITLES={earn:'Earn',offers:'Offers',surveys:'Surveys',cashout:'Cash out',history:'History',referrals:'Invite friends',leaderboard:'Leaderboard',account:'Settings',support:'Help',admin:'Admin'};
 const PUB=['welcome','login','signup'];
 async function render(keep){let r=location.hash.slice(1)||'';const prev=route;
  if(!ME&&!PUB.includes(r)){r=r&&r!=='welcome'?'login':'welcome';if(location.hash.slice(1)!==r&&location.hash.slice(1))history.replaceState(null,'','#'+r)}
@@ -220,7 +226,7 @@ A.htab=el=>{hTab=el.dataset.v;render(true)};
 A.lbt=el=>{lbR=el.dataset.v;render(true)};
 A.atab=el=>{aTab=el.dataset.v;if(route!=='admin')location.hash='admin';else render(true)};
 A.cost=el=>{coSt=el.dataset.v;render(true)};
-A.more=()=>dlg('Menu','',`<div class="mlist">${[['leaderboard','trophy','Leaderboard'],['account','user','Settings'],['support','help','Help']].concat(ME.admin?[['admin','admin','Admin']]:[]).map(([h,ic,n])=>`<a href="#${h}" data-act="close">${I(ic,18)}${n}</a>`).join('')}<a href="#welcome" data-act="close">${I('home',18)}Home page</a><button data-act="logout" class="out">${I('out',18)}Log out</button></div>`);
+A.more=()=>dlg('Menu','',`<div class="mlist">${[['history','list','History'],['referrals','users','Invite friends'],['leaderboard','trophy','Leaderboard'],['account','user','Settings'],['support','help','Help']].concat(ME.admin?[['admin','admin','Admin']]:[]).map(([h,ic,n])=>`<a href="#${h}" data-act="close">${I(ic,18)}${n}</a>`).join('')}<a href="#welcome" data-act="close">${I('home',18)}Home page</a><button data-act="logout" class="out">${I('out',18)}Log out</button></div>`);
 A.logout=async()=>{try{await api('/logout',{})}catch(e){}ME=null;closeDlg();location.hash='welcome';render();toast('Logged out','info')};
 A.daily=async()=>{if(busy)return;busy=true;try{const r=await api('/daily',{});toast('Daily bonus claimed · +'+$c(r.amount));await refresh()}catch(e){toast(e.message,'bad')}busy=false};
 A.cashm=el=>{const id=el.dataset.v,x=METH[id],bal=Math.max(0,ME.balance);
