@@ -28,6 +28,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS support(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, from_admin INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
 const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon' };
@@ -50,10 +51,11 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
+  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)').run();
   schemaReady = true;
 }
 
@@ -66,6 +68,21 @@ const now = () => Date.now();
 const today = () => new Date().toISOString().slice(0, 10);
 const shortName = (n) => { const p = String(n || '').trim().split(/\s+/); return p[0] + (p[1] ? ' ' + p[1][0] + '.' : ''); };
 const clip = (s, n) => String(s ?? '').trim().slice(0, n);
+const pubName = (u) => (u.username ? u.username : shortName(u.name));
+const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
+const RESERVED = new Set(['admin', 'administrator', 'support', 'cashmint', 'cashmintteam', 'moderator', 'mod', 'staff', 'team', 'official', 'system']);
+function decodeImage(dataUrl) {
+  const m = /^data:image\/(jpeg|webp|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
+  if (!m || m[2].length > 120000) return null;
+  let bytes; try { bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); } catch (e) { return null; }
+  const b = (i) => bytes[i], txt = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
+  let mime = '';
+  if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) mime = 'image/jpeg';
+  else if (b(0) === 0x89 && txt(1, 3) === 'PNG') mime = 'image/png';
+  else if (txt(0, 4) === 'RIFF' && txt(8, 4) === 'WEBP') mime = 'image/webp';
+  if (!mime || bytes.length > 90000) return null;
+  return { mime, b64: m[2] };
+}
 
 async function hashPw(pw, salt) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -180,7 +197,7 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, name: u.name, email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, admin: isAdmin(env, u) });
 
 async function signupLimited(db, s, ip) {
   if (!ip) return false;
@@ -311,11 +328,16 @@ export async function onRequest({ request, env, params }) {
       const walls = (await db.prepare('SELECT slug, name, kind, color FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
       return json({ google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
     }
+    if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
+      const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
+      if (!a) return new Response('not found', { status: 404 });
+      return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': a.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
+    }
     if (path === '/live' && M === 'GET') {
-      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.created_at, u.name FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND t.kind IN ('offer','referral') ORDER BY t.id DESC LIMIT 20").all()).results || [];
-      const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.name FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
-      const feed = rows.map((r) => ({ n: shortName(r.name), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : String(r.label || '').split(': ')[0], at: r.created_at }))
-        .concat(paid.map((r) => ({ n: shortName(r.name), amount: r.amount, label: 'cashed out · ' + (METHODS[r.method]?.n || r.method), at: r.created_at, out: 1 })))
+      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
+      const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' AND u.banned = 0 ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
+      const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : String(r.label || '').split(': ')[0], at: r.created_at }))
+        .concat(paid.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: 'cashed out · ' + (METHODS[r.method]?.n || r.method), at: r.created_at, out: 1 })))
         .sort((a, b) => b.at - a.at).slice(0, 20);
       return json({ feed });
     }
@@ -380,11 +402,11 @@ export async function onRequest({ request, env, params }) {
       await touch(db, u);
       const after = Math.max(0, parseInt(new URL(request.url).searchParams.get('after') || '0', 10) || 0);
       const rows = after
-        ? (await db.prepare('SELECT id, user_id, name, body, created_at FROM chat WHERE id > ? AND deleted = 0 ORDER BY id LIMIT 100').bind(after).all()).results || []
-        : ((await db.prepare('SELECT id, user_id, name, body, created_at FROM chat WHERE deleted = 0 ORDER BY id DESC LIMIT 60').all()).results || []).reverse();
+        ? (await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v FROM chat c JOIN users u ON u.id = c.user_id WHERE c.id > ? AND c.deleted = 0 ORDER BY c.id LIMIT 100').bind(after).all()).results || []
+        : ((await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v FROM chat c JOIN users u ON u.id = c.user_id WHERE c.deleted = 0 ORDER BY c.id DESC LIMIT 60').all()).results || []).reverse();
       const removed = ((await db.prepare('SELECT id FROM chat WHERE deleted = 1 AND created_at > ?').bind(now() - 6 * 36e5).all()).results || []).map((r) => r.id);
       const sup = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).first()).n;
-      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: r.name, t: r.body, at: r.created_at })), removed, support_unread: sup });
+      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: r.cname === 'Cashmint Team' ? r.cname : pubName(r), av: r.cname === 'Cashmint Team' ? 0 : r.avatar_v, t: r.body, at: r.created_at })), removed, support_unread: sup });
     }
     if (path === '/chat' && M === 'POST') {
       const t = clip(String(body.body || '').replace(/\s+/g, ' '), 300);
@@ -417,6 +439,47 @@ export async function onRequest({ request, env, params }) {
       await db.prepare('INSERT INTO support(user_id, from_admin, body, created_at) VALUES(?, 0, ?, ?)').bind(u.id, t, now()).run();
       return json({ ok: true });
     }
+    if (/^\/profile\/\d+$/.test(path) && M === 'GET') {
+      const id = +path.split('/')[2];
+      const p = await db.prepare('SELECT id, name, username, bio, private, avatar_v, created_at, banned FROM users WHERE id = ?').bind(id).first();
+      if (!p || (p.banned && !isAdmin(env, u))) return fail('This member could not be found.', 404);
+      const out = { id: p.id, name: pubName(p), username: p.username || '', bio: p.bio || '', av: p.avatar_v, joined: p.created_at, private: !!p.private, me: p.id === u.id };
+      if (!p.private || p.id === u.id || isAdmin(env, u)) {
+        const st = await db.prepare("SELECT COALESCE(SUM(CASE WHEN kind IN ('offer','referral','bonus') THEN amount ELSE 0 END),0) AS earned, COALESCE(SUM(CASE WHEN kind = 'offer' THEN 1 ELSE 0 END),0) AS offers FROM tx WHERE user_id = ? AND status = 'approved'").bind(id).first();
+        const refs = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE referred_by = ?').bind(id).first()).n;
+        const month = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND kind = 'offer' AND status = 'approved' AND created_at > ?").bind(id, now() - 30 * DAY).first()).n;
+        const rank = month > 0 ? 1 + (await db.prepare("SELECT COUNT(*) AS n FROM (SELECT t.user_id, SUM(t.amount) AS e FROM tx t JOIN users x ON x.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND x.banned = 0 GROUP BY t.user_id HAVING e > ?)").bind(now() - 30 * DAY, month).first()).n : 0;
+        const recent = ((await db.prepare("SELECT kind, amount, label, created_at FROM tx WHERE user_id = ? AND status = 'approved' AND kind IN ('offer','referral') ORDER BY id DESC LIMIT 12").bind(id).all()).results || [])
+          .map((r) => ({ label: r.kind === 'referral' ? 'Referral bonus' : String(r.label || ''), amount: r.amount, at: r.created_at }));
+        const paid = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'paid'").bind(id).first()).n;
+        Object.assign(out, { stats: { earned: st.earned, offers: st.offers, referrals: refs, month, rank, paid }, recent });
+      }
+      return json(out);
+    }
+    if (path === '/profile' && M === 'POST') {
+      const username = clip(body.username, 20), bio = clip(String(body.bio || '').replace(/\s+/g, ' '), 160);
+      if (username) {
+        if (!USERNAME.test(username)) return fail('Usernames are 3 to 20 letters, numbers or underscores.');
+        if (RESERVED.has(username.toLowerCase()) && !isAdmin(env, u)) return fail('That username is reserved. Pick another.');
+        if (await db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE AND id != ?').bind(username, u.id).first()) return fail('That username is taken.');
+      }
+      if (LINK.test(bio) && !isAdmin(env, u)) return fail('Links aren\'t allowed in your bio.');
+      await db.prepare('UPDATE users SET username = ?, bio = ?, private = ? WHERE id = ?').bind(username || null, bio, body.private ? 1 : 0, u.id).run();
+      return json({ ok: true });
+    }
+    if (path === '/avatar' && M === 'POST') {
+      const img = decodeImage(body.image);
+      if (!img) return fail('That image could not be used. Try a different photo (JPG, PNG or WebP).');
+      const last = await db.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(u.id).first();
+      if (last && now() - last.updated_at < 5000) return fail('Wait a few seconds before changing your photo again.', 429);
+      const v = now();
+      await db.batch([db.prepare('INSERT INTO avatars(user_id, mime, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at').bind(u.id, img.mime, img.b64, v), db.prepare('UPDATE users SET avatar_v = ? WHERE id = ?').bind(v, u.id)]);
+      return json({ ok: true, avatar: v });
+    }
+    if (path === '/avatar/delete' && M === 'POST') {
+      await db.batch([db.prepare('DELETE FROM avatars WHERE user_id = ?').bind(u.id), db.prepare('UPDATE users SET avatar_v = 0 WHERE id = ?').bind(u.id)]);
+      return json({ ok: true });
+    }
     if (path === '/daily' && M === 'POST') {
       if (!(s.daily_bonus > 0)) return fail('The daily bonus is turned off right now.');
       const r = await db.prepare('INSERT INTO daily(user_id, day) VALUES(?, ?) ON CONFLICT DO NOTHING RETURNING day').bind(u.id, today()).first();
@@ -436,13 +499,13 @@ export async function onRequest({ request, env, params }) {
       return json({ tx, cashouts });
     }
     if (path === '/referrals' && M === 'GET') {
-      const list = (await db.prepare("SELECT u.name, u.created_at, COALESCE((SELECT SUM(r.amount) FROM tx r JOIN tx o ON r.ext_id = 'tx:' || o.id WHERE r.source = 'ref' AND r.status = 'approved' AND o.user_id = u.id), 0) AS earned FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC LIMIT 100").bind(u.id).all()).results || [];
-      return json({ code: u.ref_code, earned: u.ref_earned, pct: s.ref_pct, list: list.map((r) => ({ n: shortName(r.name), at: r.created_at, earned: r.earned })) });
+      const list = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, u.created_at, COALESCE((SELECT SUM(r.amount) FROM tx r JOIN tx o ON r.ext_id = 'tx:' || o.id WHERE r.source = 'ref' AND r.status = 'approved' AND o.user_id = u.id), 0) AS earned FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC LIMIT 100").bind(u.id).all()).results || [];
+      return json({ code: u.ref_code, earned: u.ref_earned, pct: s.ref_pct, list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
     }
     if (path === '/leaderboard' && M === 'GET') {
       const since = new URL(request.url).searchParams.get('range') === 'all' ? 0 : now() - 30 * DAY;
-      const rows = (await db.prepare("SELECT u.id, u.name, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
-      return json({ rows: rows.map((r) => ({ n: shortName(r.name), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
+      const rows = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
+      return json({ rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
     }
     if (path === '/cashout' && M === 'POST') {
       const method = String(body.method || ''), dest = clip(body.dest, 120), amount = Math.round(Number(body.amount));
@@ -535,7 +598,7 @@ export async function onRequest({ request, env, params }) {
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, balance, lifetime, ref_earned, banned, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -546,6 +609,10 @@ export async function onRequest({ request, env, params }) {
         if (body.action === 'ban' || body.action === 'unban') {
           await db.prepare('UPDATE users SET banned = ? WHERE id = ?').bind(body.action === 'ban' ? 1 : 0, id).run();
           if (body.action === 'ban') await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+          return json({ ok: true });
+        }
+        if (body.action === 'clearprofile') {
+          await db.batch([db.prepare('DELETE FROM avatars WHERE user_id = ?').bind(id), db.prepare("UPDATE users SET avatar_v = 0, username = NULL, bio = '' WHERE id = ?").bind(id)]);
           return json({ ok: true });
         }
         if (body.action === 'adjust') {
