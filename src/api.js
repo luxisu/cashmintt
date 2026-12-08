@@ -414,9 +414,9 @@ export async function onRequest({ request, env, params }) {
       return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': a.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
     }
     if (path === '/live' && M === 'GET') {
-      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
+      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
       const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' AND u.banned = 0 ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
-      const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : String(r.label || '').split(': ')[0], at: r.created_at }))
+      const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : String(r.label || '').split(': ')[0], at: r.created_at, pending: r.status === 'pending' ? 1 : 0 }))
         .concat(paid.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: 'cashed out · ' + (METHODS[r.method]?.n || r.method), at: r.created_at, out: 1 })))
         .sort((a, b) => b.at - a.at).slice(0, 20);
       return json({ feed });
