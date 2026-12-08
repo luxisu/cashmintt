@@ -717,7 +717,7 @@ export async function onRequest({ request, env, params }) {
       return json({ ends: all ? 0 : monthEnd, prizes: all ? [] : [s.lb_prize_1, s.lb_prize_2, s.lb_prize_3], rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
     }
     if (path === '/cashout' && M === 'POST') {
-      if (u.frozen) return fail('Your account has been frozen for suspicious activity. Contact support to get it lifted.', 403);
+      if (u.frozen) return fail('Your withdrawals are frozen for a quick security check. Contact support.', 403);
       const method = String(body.method || ''), dest = clip(body.dest, 120), amount = Math.round(Number(body.amount));
       if (!methodList(s).includes(method)) return fail('That payout method is not available.');
       const me = METHODS[method];
@@ -850,7 +850,7 @@ export async function onRequest({ request, env, params }) {
         if (body.action === 'freeze' || body.action === 'unfreeze') {
           const f = body.action === 'freeze';
           await db.prepare('UPDATE users SET frozen = ?, frozen_note = ? WHERE id = ?').bind(f ? 1 : 0, f ? clip(body.note, 200) : '', id).run();
-          await notify(db, id, f ? 'frozen' : 'unfrozen', f ? 'Your account has been frozen' : 'Your account has been unfrozen', f ? 'Cash outs are paused because of suspicious activity. Contact support to get it lifted.' : 'Cash outs are available again. Thanks for your patience.');
+          await notify(db, id, f ? 'frozen' : 'unfrozen', f ? 'Your withdrawals are frozen' : 'Your withdrawals are back on', f ? 'We\'re doing a quick security check. Contact support and we\'ll get you sorted.' : 'The security check is done. You can cash out again.');
           return json({ ok: true });
         }
         if (body.action === 'trust' || body.action === 'untrust') {
