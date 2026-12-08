@@ -41,6 +41,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS risk_user ON risk(user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, fp TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '{}', ip TEXT, country TEXT, ua TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, UNIQUE(user_id, fp, device))`,
   `CREATE INDEX IF NOT EXISTS devices_fp ON devices(fp)`,
+  `CREATE TABLE IF NOT EXISTS boosts(id INTEGER PRIMARY KEY AUTOINCREMENT, wall TEXT NOT NULL DEFAULT '', pct INTEGER NOT NULL, ends_at INTEGER NOT NULL, budget INTEGER NOT NULL DEFAULT 0, spent INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ip_risk(ip TEXT PRIMARY KEY, vpn INTEGER NOT NULL, why TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tx_id INTEGER, read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id)`,
@@ -69,7 +70,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -503,6 +504,7 @@ async function postback(env, db, req, slug, ip) {
   if (REVERSE.has(status) || /reject|revers|chargeback|cancel|refund|declin/.test(status) || amt < 0) {
     const ok = await reverse(db, 'wall:' + slug, txid);
     await log(ok ? 'reversed' : 'reverse: nothing to reverse');
+    await reverseBoost(db, slug, txid);
     if (ok) await reviewUser(env, db, await settings(db), uid, 'reverse');
     return new Response('1');
   }
@@ -510,12 +512,34 @@ async function postback(env, db, req, slug, ip) {
   if (cents <= 0) { await log('zero amount'); return new Response('1'); }
   const r = await credit(db, s, { userId: uid, kind: 'offer', amount: cents, source: 'wall:' + slug, extId: txid, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5, offerRef: pick('offer_id', 'offerId', 'campaign_id', 'campaignId') });
   await log(r.dup ? 'duplicate' : 'credited ' + cents + 'c' + (r.status === 'pending' ? ' (pending)' : ''));
+  if (!r.dup && !r.skipped) await payBoost(db, s, { userId: uid, slug, txid, cents, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5 });
   if (!r.dup) {
     const clicked = await db.prepare('SELECT 1 FROM clicks WHERE user_id = ? AND wall = ? AND created_at > ? LIMIT 1').bind(uid, slug, now() - 30 * DAY).first();
     if (!clicked) await riskEvent(db, uid, 'no_click', 'Reward from ' + wall.name + ' without opening it on Cashmint in the last 30 days (' + usd(cents) + ')');
     await reviewUser(env, db, s, uid, 'credit');
   }
   return new Response('1');
+}
+
+/* ---------- rate boosts (real extra rewards, paid from the site's share, with an optional budget cap) ---------- */
+const activeBoosts = async (db) => (await db.prepare('SELECT id, wall, pct, ends_at, budget, spent, label_only FROM boosts WHERE stopped = 0 AND ends_at > ? AND (label_only = 1 OR budget = 0 OR spent < budget) ORDER BY label_only, pct DESC').bind(now()).all()).results || [];
+const realBoosts = (list) => list.filter((b) => !b.label_only);
+const boostFor = (list, slug) => list.find((b) => b.wall === slug || b.wall === '') || null; // list is sorted by pct, so this is the biggest boost that applies
+async function payBoost(db, s, { userId, slug, txid, cents, label, hold }) {
+  const b = boostFor(realBoosts(await activeBoosts(db)), slug);
+  if (!b) return 0;
+  let extra = Math.round(cents * b.pct / 100);
+  if (b.budget > 0) extra = Math.min(extra, b.budget - b.spent);
+  if (extra <= 0) return 0;
+  const r = await credit(db, s, { userId, kind: 'bonus', amount: extra, source: 'boost', extId: slug + ':' + txid, label: 'Boost +' + b.pct + '%: ' + label, hold, offerRef: 'boost:' + b.id });
+  if (r.dup || r.skipped) return 0;
+  await db.prepare('UPDATE boosts SET spent = spent + ? WHERE id = ?').bind(extra, b.id).run();
+  return extra;
+}
+async function reverseBoost(db, slug, txid) {
+  const t = await db.prepare("SELECT amount, status, offer_ref FROM tx WHERE source = 'boost' AND ext_id = ?").bind(slug + ':' + txid).first();
+  if (!t || t.status === 'reversed') return;
+  if (await reverse(db, 'boost', slug + ':' + txid)) { const id = +String(t.offer_ref || '').split(':')[1]; if (id) await db.prepare('UPDATE boosts SET spent = MAX(0, spent - ?) WHERE id = ?').bind(t.amount, id).run(); }
 }
 
 /* ---------- automatic crypto payment detection ---------- */
@@ -639,7 +663,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -797,6 +821,7 @@ export async function onRequest({ request, env, params }) {
       return json({ ok: true });
     }
     if (path === '/offers' && M === 'GET') {
+      const BOOSTS = await activeBoosts(db);
       const walls = (await db.prepare("SELECT * FROM walls WHERE enabled = 1 AND feed_url != '' ORDER BY sort, id").all()).results || [];
       const cc = String(country || '').toUpperCase(), region = request.cf && request.cf.regionCode ? cc + '-' + String(request.cf.regionCode).toUpperCase() : '';
       const dev = deviceFromUA(request.headers.get('user-agent') || ''), out = [];
@@ -807,7 +832,8 @@ export async function onRequest({ request, env, params }) {
           if (cc && o.cc.length && !o.cc.includes(cc)) continue;
           if (region && o.blocked.includes(region)) continue;
           if (!o.devices.includes(dev)) continue;
-          out.push({ k: w.slug + ':' + o.id, wall: w.name, slug: w.slug, color: w.color, id: o.id, t: o.t, d: o.d, cat: o.cat, ev: o.ev, devices: o.devices, img: o.img, min: scaleCents(o.min, w), max: scaleCents(o.max, w), steps: o.steps.map((st) => ({ t: st.t, paid: st.paid, min: scaleCents(st.min, w), max: scaleCents(st.max, w) })) });
+          const bst = boostFor(realBoosts(BOOSTS), w.slug) || boostFor(BOOSTS, w.slug), bm = (c) => (bst && !bst.label_only ? Math.round(c * (100 + bst.pct) / 100) : c), bb = (c) => (bst && bst.label_only ? Math.round(c * 100 / (100 + bst.pct)) : c);
+          out.push({ k: w.slug + ':' + o.id, wall: w.name, slug: w.slug, color: w.color, id: o.id, t: o.t, d: o.d, cat: o.cat, ev: o.ev, devices: o.devices, img: o.img, boost: bst ? bst.pct : 0, boost_ends: bst ? bst.ends_at : 0, boost_partner: !!(bst && bst.label_only), base_min: bb(scaleCents(o.min, w)), base_max: bb(scaleCents(o.max, w)), min: bm(scaleCents(o.min, w)), max: bm(scaleCents(o.max, w)), steps: o.steps.map((st) => ({ t: st.t, paid: st.paid, min: bm(scaleCents(st.min, w)), max: bm(scaleCents(st.max, w)) })) });
         }
       }
       out.sort((a, b) => b.max - a.max);
@@ -1027,6 +1053,25 @@ export async function onRequest({ request, env, params }) {
         }
         let pd = null; try { pd = JSON.parse((await db.prepare("SELECT v FROM settings WHERE k = 'pd_last'").first() || {}).v || 'null'); } catch (e) {}
         return json({ rows, detect: { on: !!s.auto_detect, last: pd } });
+      }
+      if (a === 'boosts' && M === 'GET') {
+        const rows = (await db.prepare('SELECT * FROM boosts ORDER BY id DESC LIMIT 30').all()).results || [];
+        return json({ rows: rows.map((b) => ({ ...b, active: !b.stopped && b.ends_at > now() && (b.label_only || b.budget === 0 || b.spent < b.budget) })) });
+      }
+      if (a === 'boosts' && M === 'POST') {
+        const wall = String(body.wall || ''), pct = Math.round(Number(body.pct)), hours = Number(body.hours), budget = Math.round(Number(body.budget || 0) * 100), labelOnly = body.label_only ? 1 : 0;
+        if (labelOnly && !wall) return fail('A partner boost needs a specific offer wall: the partner that is running it.');
+        if (labelOnly && !body.confirm) return fail('Confirm the partner is really running this boost.');
+        if (wall && !(await db.prepare('SELECT 1 FROM walls WHERE slug = ?').bind(wall).first())) return fail('Pick an offer wall.');
+        if (!(pct >= 5 && pct <= 200)) return fail('The boost must be between 5% and 200%.');
+        if (!(hours >= 1 && hours <= 24 * 60)) return fail('Pick how long the boost lasts (1 hour to 60 days).');
+        if (!(budget >= 0 && budget <= 1e8)) return fail('Enter a budget in dollars, or 0 for no cap.');
+        await db.prepare('INSERT INTO boosts(wall, pct, ends_at, budget, created_at, label_only) VALUES(?,?,?,?,?,?)').bind(wall, pct, now() + Math.round(hours * 36e5), labelOnly ? 0 : budget, now(), labelOnly).run();
+        return json({ ok: true });
+      }
+      if (/^boosts\/\d+\/stop$/.test(a) && M === 'POST') {
+        await db.prepare('UPDATE boosts SET stopped = 1 WHERE id = ?').bind(+a.split('/')[1]).run();
+        return json({ ok: true });
       }
       if (a === 'online' && M === 'GET') {
         const rows = (await db.prepare('SELECT id, name, email, username, avatar_v, last_seen, last_page, last_ip, country, balance, lifetime, banned, trusted, frozen, linked_to, link_ok, created_at FROM users WHERE last_seen > ? ORDER BY last_seen DESC LIMIT 200').bind(now() - ONLINE_MS).all()).results || [];
