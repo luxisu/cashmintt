@@ -890,7 +890,7 @@ export async function onRequest({ request, env, params }) {
       return json({ name: w.name, kind: w.kind, color: w.color, src });
     }
     if (path === '/history' && M === 'GET') {
-      const tx = (await db.prepare("SELECT t.id, t.kind, t.amount, t.status, t.label, t.created_at, t.release_at, (SELECT r.status FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_status, (SELECT r.admin_note FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_note FROM tx t WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100").bind(u.id).all()).results || [];
+      const tx = (await db.prepare("SELECT t.id, t.kind, t.amount, t.status, t.label, t.created_at, t.release_at, (SELECT c.tx_hash FROM cashouts c WHERE t.source = 'cashout' AND t.ext_id = 'c:' || c.id) AS tx_hash, (SELECT c.method FROM cashouts c WHERE t.source = 'cashout' AND t.ext_id = 'c:' || c.id) AS method, (SELECT r.status FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_status, (SELECT r.admin_note FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_note FROM tx t WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100").bind(u.id).all()).results || [];
       const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, note, created_at, updated_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 50').bind(u.id).all()).results || [];
       return json({ tx, cashouts });
     }
@@ -996,7 +996,8 @@ export async function onRequest({ request, env, params }) {
         const c = await db.prepare("SELECT * FROM cashouts WHERE id = ? AND status = 'requested'").bind(id).first();
         if (!c) return fail('This cash out was already handled.');
         if (body.action === 'paid') {
-          await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
+          const hash = CRYPTO.includes(c.method) ? (note.match(/\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/) || [])[0] || null : null;
+          await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = COALESCE(?, tx_hash), updated_at = ? WHERE id = ?").bind(note, hash, now(), id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else if (body.action === 'reject') {
           await db.batch([db.prepare("UPDATE cashouts SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').bind(c.amount, c.user_id), db.prepare("UPDATE tx SET status = 'reversed', label = label || ' (returned)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else if (body.action === 'forfeit') {
