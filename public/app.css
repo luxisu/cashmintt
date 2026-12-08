@@ -1287,3 +1287,5 @@ a.lc:hover{border-color:var(--line2)}
 .mprof{display:flex;align-items:center;gap:12px;padding:12px;border-radius:16px;background:var(--bg2);margin-bottom:12px}
 .mprof b{display:block;font-weight:800}
 .mprof small{display:block;color:var(--dim);font-size:12.5px}
+.csys{display:flex;align-items:center;justify-content:center;gap:8px;align-self:center;max-width:92%;padding:8px 14px;border-radius:99px;background:var(--bg2);color:var(--mut);font-size:12.5px;font-weight:600;text-align:center}
+.supth .hd .row{flex-wrap:wrap;justify-content:flex-end}

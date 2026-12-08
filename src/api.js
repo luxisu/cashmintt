@@ -28,6 +28,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS support(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, from_admin INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS support_threads(user_id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open', updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
@@ -52,7 +53,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -460,7 +461,8 @@ export async function onRequest({ request, env, params }) {
     if (path === '/support' && M === 'GET') {
       const rows = ((await db.prepare('SELECT id, from_admin, body, created_at FROM support WHERE user_id = ? ORDER BY id DESC LIMIT 100').bind(u.id).all()).results || []).reverse();
       await db.prepare('UPDATE support SET seen = 1 WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).run();
-      return json({ messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
+      const th = await db.prepare('SELECT status, updated_at FROM support_threads WHERE user_id = ?').bind(u.id).first();
+      return json({ status: th ? th.status : 'open', closed_at: th && th.status === 'closed' ? th.updated_at : 0, messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
     }
     if (path === '/support' && M === 'POST') {
       const t = clip(body.body, 1000);
@@ -469,7 +471,10 @@ export async function onRequest({ request, env, params }) {
       if (last && now() - last.created_at < 2000) return fail('Wait a moment before sending again.', 429);
       const day = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 0 AND created_at > ?').bind(u.id, now() - DAY).first()).n;
       if (day >= 60) return fail('You\'ve sent a lot of messages today. We\'ll reply soon.', 429);
-      await db.prepare('INSERT INTO support(user_id, from_admin, body, created_at) VALUES(?, 0, ?, ?)').bind(u.id, t, now()).run();
+      await db.batch([
+        db.prepare('INSERT INTO support(user_id, from_admin, body, created_at) VALUES(?, 0, ?, ?)').bind(u.id, t, now()),
+        db.prepare("INSERT INTO support_threads(user_id, status, updated_at) VALUES(?, 'open', ?) ON CONFLICT(user_id) DO UPDATE SET status = 'open', updated_at = excluded.updated_at WHERE support_threads.status != 'open'").bind(u.id, now()),
+      ]);
       return json({ ok: true });
     }
     if (/^\/profile\/\d+$/.test(path) && M === 'GET') {
@@ -562,8 +567,9 @@ export async function onRequest({ request, env, params }) {
       const me = METHODS[method];
       if (me.v === 'email' ? !EMAIL.test(dest) : !me.v.test(dest)) return fail(me.v === 'email' ? 'Enter a valid email address.' : 'That is not a valid ' + me.n + ' address.');
       if (!Number.isInteger(amount) || amount < s.min_cashout) return fail('The minimum cash out is $' + (s.min_cashout / 100).toFixed(2) + '.');
-      if (s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) return fail('New accounts can cash out ' + s.min_account_hours + ' hours after signing up.');
-      if (s.max_cashouts_day > 0) {
+      // Trusted members (set by an admin) skip the new-account wait and the daily limit.
+      if (!u.trusted && s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) return fail('New accounts can cash out ' + s.min_account_hours + ' hours after signing up.');
+      if (!u.trusted && s.max_cashouts_day > 0) {
         const today_n = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','paid') AND created_at > ?").bind(u.id, now() - DAY).first()).n;
         if (today_n >= s.max_cashouts_day) return fail('You can cash out ' + s.max_cashouts_day + ' times per day. Try again tomorrow.');
       }
@@ -614,12 +620,13 @@ export async function onRequest({ request, env, params }) {
           paid: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status = 'paid'"),
           earned30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'approved' AND created_at > ?", now() - 30 * DAY),
           walls: await q('SELECT COUNT(*) AS n FROM walls WHERE enabled = 1'),
-          support: await q('SELECT COUNT(DISTINCT user_id) AS n FROM support WHERE from_admin = 0 AND seen = 0'),
+          support: await q("SELECT COUNT(DISTINCT s.user_id) AS n FROM support s LEFT JOIN support_threads t ON t.user_id = s.user_id WHERE s.from_admin = 0 AND s.seen = 0 AND COALESCE(t.status, 'open') = 'open'"),
+          supportOpen: await q("SELECT COUNT(DISTINCT s.user_id) AS n FROM support s LEFT JOIN support_threads t ON t.user_id = s.user_id WHERE COALESCE(t.status, 'open') = 'open'"),
         });
       }
       if (a === 'cashouts' && M === 'GET') {
         const st = new URL(request.url).searchParams.get('status') || 'requested';
-        const rows = (await db.prepare("SELECT c.*, u.email, u.name, u.lifetime, u.signup_ip, u.country AS signup_country, u.created_at AS joined, u.banned FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = ? ORDER BY c.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
+        const rows = (await db.prepare("SELECT c.*, u.email, u.name, u.lifetime, u.signup_ip, u.country AS signup_country, u.created_at AS joined, u.banned, u.trusted FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = ? ORDER BY c.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
         for (const r of rows) {
           r.linked = await linkedAccounts(db, r.user_id);
           r.age_hours = Math.floor((r.created_at - r.joined) / 36e5);
@@ -641,13 +648,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, signup_ip, country, created_at FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
         for (const r of rows) r.linked = (await linkedAccounts(db, r.id)).length;
         return json({ rows });
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -658,6 +665,10 @@ export async function onRequest({ request, env, params }) {
         if (body.action === 'ban' || body.action === 'unban') {
           await db.prepare('UPDATE users SET banned = ? WHERE id = ?').bind(body.action === 'ban' ? 1 : 0, id).run();
           if (body.action === 'ban') await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+          return json({ ok: true });
+        }
+        if (body.action === 'trust' || body.action === 'untrust') {
+          await db.prepare('UPDATE users SET trusted = ? WHERE id = ?').bind(body.action === 'trust' ? 1 : 0, id).run();
           return json({ ok: true });
         }
         if (body.action === 'clearprofile') {
@@ -716,9 +727,11 @@ export async function onRequest({ request, env, params }) {
         return json({ ok: true });
       }
       if (a === 'support' && M === 'GET') {
-        const rows = (await db.prepare(`SELECT t.user_id, t.last_id, t.last_at, t.unread, u.name, u.email, u.banned, l.body AS last_body, l.from_admin AS last_admin
+        const st = new URL(request.url).searchParams.get('status') === 'closed' ? 'closed' : 'open';
+        const rows = (await db.prepare(`SELECT t.user_id, t.last_id, t.last_at, t.unread, u.name, u.email, u.banned, l.body AS last_body, l.from_admin AS last_admin, COALESCE(th.status, 'open') AS status
           FROM (SELECT user_id, MAX(id) AS last_id, MAX(created_at) AS last_at, SUM(CASE WHEN from_admin = 0 AND seen = 0 THEN 1 ELSE 0 END) AS unread FROM support GROUP BY user_id) t
-          JOIN users u ON u.id = t.user_id JOIN support l ON l.id = t.last_id ORDER BY t.unread > 0 DESC, t.last_at DESC LIMIT 100`).all()).results || [];
+          JOIN users u ON u.id = t.user_id JOIN support l ON l.id = t.last_id LEFT JOIN support_threads th ON th.user_id = t.user_id
+          WHERE COALESCE(th.status, 'open') = ? ORDER BY t.unread > 0 DESC, t.last_at DESC LIMIT 100`).bind(st).all()).results || [];
         return json({ rows });
       }
       if (/^support\/\d+$/.test(a) && M === 'GET') {
@@ -727,7 +740,18 @@ export async function onRequest({ request, env, params }) {
         if (!user) return fail('Member not found', 404);
         const rows = ((await db.prepare('SELECT id, from_admin, body, created_at FROM support WHERE user_id = ? ORDER BY id DESC LIMIT 200').bind(id).all()).results || []).reverse();
         await db.prepare('UPDATE support SET seen = 1 WHERE user_id = ? AND from_admin = 0 AND seen = 0').bind(id).run();
-        return json({ user, messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
+        const th = await db.prepare('SELECT status, updated_at FROM support_threads WHERE user_id = ?').bind(id).first();
+        return json({ user, status: th ? th.status : 'open', status_at: th ? th.updated_at : 0, messages: rows.map((r) => ({ id: r.id, admin: !!r.from_admin, t: r.body, at: r.created_at })) });
+      }
+      if (/^support\/\d+\/(close|reopen)$/.test(a) && M === 'POST') {
+        const [, id, act] = a.split('/');
+        if (!(await db.prepare('SELECT 1 FROM support WHERE user_id = ?').bind(+id).first())) return fail('No conversation with this member yet.', 404);
+        const st = act === 'close' ? 'closed' : 'open';
+        await db.batch([
+          db.prepare('INSERT INTO support_threads(user_id, status, updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at').bind(+id, st, now()),
+          db.prepare('UPDATE support SET seen = 1 WHERE user_id = ? AND from_admin = 0').bind(+id),
+        ]);
+        return json({ ok: true, status: st });
       }
       if (/^support\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1], t = clip(body.body, 2000);
