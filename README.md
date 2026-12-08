@@ -17,6 +17,17 @@ Every push to `main` deploys automatically.
 Build settings stay as they are: framework **None**, build command empty, output directory `public`.
 The database tables are created automatically on the first visit.
 
+## Google sign-in (optional)
+1. Go to console.cloud.google.com → create a project (e.g. "Cashmint").
+2. **APIs & Services → OAuth consent screen**: choose External, fill in the app name, support email and your domain, then publish the app.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application.**
+   Under *Authorized redirect URIs* add `https://YOUR-DOMAIN/api/auth/google/callback`
+   (and `https://cashmintt.pages.dev/api/auth/google/callback` if you also use that address).
+4. Put the **Client ID** in `wrangler.toml` under `[vars]` as `GOOGLE_CLIENT_ID`.
+5. Add the **Client secret** in Cloudflare → your project → **Settings → Variables and Secrets → Add**, type **Secret**,
+   name `GOOGLE_CLIENT_SECRET`. Never put the secret in this repository.
+6. Redeploy. The "Continue with Google" button appears once both are set.
+
 ## Adding an offer wall
 Apply as a publisher with offer wall companies (for example BitLabs, CPX Research, AdGate, Lootably, Torox).
 Once approved:

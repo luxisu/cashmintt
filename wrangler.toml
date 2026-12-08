@@ -11,3 +11,5 @@ database_id = "5ee04397-a7cd-4334-b840-b1f022fc55d5"
 [vars]
 # Emails that get the Admin panel. Separate several with commas.
 ADMIN_EMAILS = "djedakro@gmail.com"
+# Google sign-in: paste the Client ID here. The client secret goes in Cloudflare as an encrypted Secret, never in this file.
+GOOGLE_CLIENT_ID = ""

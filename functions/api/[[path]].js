@@ -2,6 +2,8 @@
 // Bindings and variables (Cloudflare → your Pages project → Settings):
 //   DB            D1 database binding (required)
 //   ADMIN_EMAILS  comma-separated emails that get the admin panel (required for admin)
+//   GOOGLE_CLIENT_ID      Google sign-in client ID (optional, enables "Continue with Google")
+//   GOOGLE_CLIENT_SECRET  Google sign-in client secret (add as an encrypted Secret, never in the repo)
 // Money is stored as whole cents (integers) everywhere.
 
 const SCHEMA = [
@@ -34,6 +36,8 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch (e) {} // already added
+  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
   schemaReady = true;
 }
 
@@ -123,7 +127,67 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, name: u.name, email: u.email, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, name: u.name, email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, admin: isAdmin(env, u) });
+
+async function signupLimited(db, s, ip) {
+  if (!ip) return false;
+  const n = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE signup_ip = ? AND created_at > ?').bind(ip, now() - DAY).first()).n;
+  return n >= s.max_signups_per_ip;
+}
+async function createUser(db, s, { name, email, pass, salt, referrerId, ip, country, googleSub }) {
+  let code = '';
+  for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await db.prepare('SELECT 1 FROM users WHERE ref_code = ?').bind(code).first())) break; code = ''; }
+  if (!code) code = rand(4).toUpperCase();
+  const u = await db.prepare('INSERT INTO users(email, name, pass, salt, ref_code, referred_by, signup_ip, last_ip, country, created_at, google_sub) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(email, name, pass, salt, code, referrerId || null, ip, ip, country, now(), googleSub || null).first();
+  if (s.signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.signup_bonus, source: 'signup', extId: 'u:' + u.id, label: 'Welcome bonus' });
+  if (referrerId && s.ref_signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.ref_signup_bonus, source: 'refsignup', extId: 'u:' + u.id, label: 'Referral sign-up bonus' });
+  return u.id;
+}
+
+/* ---------- Google sign-in (OAuth 2.0 / OpenID Connect) ---------- */
+const googleOn = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+const redirectTo = (loc, cookies = []) => { const h = new Headers({ location: loc, 'cache-control': 'no-store' }); cookies.forEach((c) => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
+const oauthCookie = (v, maxAge) => `cm_o=${v}; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+function b64urlJSON(part) { const b = part.replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b + '='.repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0)))); }
+async function googleStart(env, req) {
+  const url = new URL(req.url);
+  if (!googleOn(env)) return redirectTo('/?auth_error=' + encodeURIComponent('Google sign-in is not set up yet.') + '#login');
+  const state = rand(16), ref = clip(url.searchParams.get('ref'), 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const q = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: url.origin + '/api/auth/google/callback', response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' });
+  return redirectTo('https://accounts.google.com/o/oauth2/v2/auth?' + q, [oauthCookie(state + '.' + ref, 600)]);
+}
+async function googleCallback(env, db, req, ip, country) {
+  const url = new URL(req.url), clear = oauthCookie('', 0);
+  const bad = (m) => redirectTo('/?auth_error=' + encodeURIComponent(m) + '#login', [clear]);
+  if (!googleOn(env)) return bad('Google sign-in is not set up yet.');
+  if (url.searchParams.get('error')) return bad('Google sign-in was cancelled.');
+  const [state, ref = ''] = String(cookies(req).cm_o || '').split('.');
+  if (!state || !safeEq(state, url.searchParams.get('state') || '')) return bad('That sign-in link expired. Please try again.');
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: url.searchParams.get('code') || '', client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: url.origin + '/api/auth/google/callback', grant_type: 'authorization_code' }) });
+  const tok = await r.json().catch(() => ({}));
+  if (!r.ok || !tok.id_token) return bad('Google sign-in failed. Please try again.');
+  // The token came straight from Google over TLS in exchange for our secret, so its claims can be read directly.
+  let c; try { c = b64urlJSON(tok.id_token.split('.')[1]); } catch (e) { return bad('Google sign-in failed. Please try again.'); }
+  if (c.aud !== env.GOOGLE_CLIENT_ID || !['accounts.google.com', 'https://accounts.google.com'].includes(c.iss) || c.exp * 1000 < now() || !c.sub) return bad('Google sign-in failed. Please try again.');
+  if (!c.email || !(c.email_verified === true || c.email_verified === 'true')) return bad('Your Google account needs a verified email address.');
+  const s = await settings(db), email = String(c.email).toLowerCase(), sub = String(c.sub);
+  let u = await db.prepare('SELECT * FROM users WHERE google_sub = ?').bind(sub).first();
+  if (!u) {
+    u = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    if (u) await db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(sub, u.id).run();
+  }
+  if (!u) {
+    if (await signupLimited(db, s, ip)) return bad('Too many accounts were created from this network today. Try again tomorrow.');
+    const referrer = ref ? await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(ref).first() : null;
+    const name = clip(c.name || c.given_name || email.split('@')[0], 60);
+    const id = await createUser(db, s, { name: name.length >= 2 ? name : 'Member', email, pass: '', salt: rand(16), referrerId: referrer && referrer.id, ip, country, googleSub: sub });
+    u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  }
+  if (u.banned) return bad('This account has been suspended. Contact support.');
+  await db.prepare('UPDATE users SET last_ip = ? WHERE id = ?').bind(ip, u.id).run();
+  const t = await newSession(db, u.id);
+  return redirectTo('/#earn', [clear, sessCookie(t, 30 * 86400)]);
+}
 
 /* ---------- postbacks from offer walls ---------- */
 async function postback(db, req, slug, ip) {
@@ -174,6 +238,8 @@ export async function onRequest({ request, env, params }) {
     const country = (request.cf && request.cf.country) || '';
 
     if (path.startsWith('/postback/')) return await postback(db, request, path.split('/')[2] || '', ip);
+    if (path === '/auth/google' && M === 'GET') return await googleStart(env, request);
+    if (path === '/auth/google/callback' && M === 'GET') return await googleCallback(env, db, request, ip, country);
 
     // Mutating calls must be JSON: blocks cross-site form posts.
     let body = {};
@@ -186,7 +252,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT slug, name, kind, color FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
+      return json({ google: googleOn(env), min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), walls });
     }
     if (path === '/live' && M === 'GET') {
       const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.created_at, u.name FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND t.kind IN ('offer','referral') ORDER BY t.id DESC LIMIT 20").all()).results || [];
@@ -205,19 +271,11 @@ export async function onRequest({ request, env, params }) {
       if (pw.length < 8 || !/\d/.test(pw) || pw.length > 200) return fail('Use at least 8 characters, including a number.');
       if (!body.terms) return fail('Please confirm you are 18+ and agree to the terms.');
       if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail('An account with this email already exists. Log in instead.');
-      if (ip) {
-        const n = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE signup_ip = ? AND created_at > ?').bind(ip, now() - DAY).first()).n;
-        if (n >= s.max_signups_per_ip) return fail('Too many accounts were created from this network today. Try again tomorrow.', 429);
-      }
+      if (await signupLimited(db, s, ip)) return fail('Too many accounts were created from this network today. Try again tomorrow.', 429);
       let referrer = null;
       if (ref) { referrer = await db.prepare('SELECT id FROM users WHERE ref_code = ?').bind(ref).first(); if (!referrer) return fail('That referral code does not exist.'); }
       const salt = rand(16), pass = await hashPw(pw, salt);
-      let code = '';
-      for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await db.prepare('SELECT 1 FROM users WHERE ref_code = ?').bind(code).first())) break; code = ''; }
-      if (!code) code = rand(4).toUpperCase();
-      const u = await db.prepare('INSERT INTO users(email, name, pass, salt, ref_code, referred_by, signup_ip, last_ip, country, created_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(email, name, pass, salt, code, referrer ? referrer.id : null, ip, ip, country, now()).first();
-      if (s.signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.signup_bonus, source: 'signup', extId: 'u:' + u.id, label: 'Welcome bonus' });
-      if (referrer && s.ref_signup_bonus > 0) await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.ref_signup_bonus, source: 'refsignup', extId: 'u:' + u.id, label: 'Referral sign-up bonus' });
+      const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: referrer && referrer.id, ip, country }) };
       const t = await newSession(db, u.id);
       const me = await db.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first();
       return json({ user: publicUser(env, me) }, 200, { 'set-cookie': sessCookie(t, 30 * 86400) });
@@ -226,7 +284,7 @@ export async function onRequest({ request, env, params }) {
       const email = clip(body.email, 120).toLowerCase(), pw = String(body.password || '');
       const u = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
       if (u && u.locked_until > now()) return fail('Too many attempts. Try again in a few minutes.', 429);
-      if (!u || !safeEq(await hashPw(pw, u.salt), u.pass)) {
+      if (!u || !u.pass || !safeEq(await hashPw(pw, u.salt), u.pass)) {
         if (u) { const f = u.fails + 1; await db.prepare('UPDATE users SET fails = ?, locked_until = ? WHERE id = ?').bind(f >= 5 ? 0 : f, f >= 5 ? now() + 15 * 6e4 : 0, u.id).run(); }
         return fail('That email and password do not match.', 401);
       }
@@ -311,7 +369,7 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/password' && M === 'POST') {
       const cur = String(body.current || ''), pw = String(body.password || '');
-      if (!safeEq(await hashPw(cur, u.salt), u.pass)) return fail('Your current password is not right.');
+      if (u.pass && !safeEq(await hashPw(cur, u.salt), u.pass)) return fail('Your current password is not right.');
       if (pw.length < 8 || !/\d/.test(pw)) return fail('Use at least 8 characters, including a number.');
       const salt = rand(16);
       const t = cookies(request).cm_s;
