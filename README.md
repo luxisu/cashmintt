@@ -25,8 +25,9 @@ Every push to `main` deploys automatically.
 - **Linked accounts:** every sign-up and login records the network (IP), country and a browser ID. The cash out queue flags
   members who share a payout address, a browser/device or a network with other accounts, accounts linked to banned ones,
   country changes and brand-new accounts. **Details** shows linked accounts and login history, with one-click bans.
-- **Cash out rules (Admin → Settings):** wait time for new accounts (default 24 hours), cash outs per day (default 2),
+- **Cash out rules (Admin → Settings):** wait time for new accounts (default 1 day), cash outs per day (default 2),
   blocking payout addresses already used by another account (on), blocking temporary email services (on).
+  Wait times are set in days (0.5 = 12 hours).
 - **Postback IPs:** each offer wall can be limited to the IPs its postbacks come from (Admin → Offer walls → Edit).
 - **Bot check (Cloudflare Turnstile, optional):** Cloudflare dashboard → **Turnstile → Add widget**, add your domain, mode
   *Managed*. Put the **site key** in `wrangler.toml` as `TURNSTILE_SITE_KEY`, and add the **secret key** as a Secret named

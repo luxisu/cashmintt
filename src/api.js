@@ -595,7 +595,7 @@ export async function onRequest({ request, env, params }) {
       if (me.v === 'email' ? !EMAIL.test(dest) : !me.v.test(dest)) return fail(me.v === 'email' ? 'Enter a valid email address.' : 'That is not a valid ' + me.n + ' address.');
       if (!Number.isInteger(amount) || amount < s.min_cashout) return fail('The minimum cash out is $' + (s.min_cashout / 100).toFixed(2) + '.');
       // Trusted members (set by an admin) skip the new-account wait and the daily limit.
-      if (!u.trusted && s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) return fail('New accounts can cash out ' + s.min_account_hours + ' hours after signing up.');
+      if (!u.trusted && s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) { const h = s.min_account_hours, left = Math.ceil((u.created_at + h * 36e5 - now()) / 36e5); return fail('New accounts can cash out ' + (h % 24 === 0 ? (h / 24 === 1 ? '1 day' : h / 24 + ' days') : h + ' hours') + ' after signing up. Try again in ' + (left >= 24 ? Math.ceil(left / 24) + (Math.ceil(left / 24) === 1 ? ' day' : ' days') : left + (left === 1 ? ' hour' : ' hours')) + '.'); }
       if (!u.trusted && s.max_cashouts_day > 0) {
         const today_n = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','paid') AND created_at > ?").bind(u.id, now() - DAY).first()).n;
         if (today_n >= s.max_cashouts_day) return fail('You can cash out ' + s.max_cashouts_day + ' times per day. Try again tomorrow.');
