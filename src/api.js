@@ -62,7 +62,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -234,11 +234,11 @@ async function notifyCredit(db, t) {
 
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
-async function credit(db, s, { userId, kind, amount, source, extId, label, hold = 0 }) {
+async function credit(db, s, { userId, kind, amount, source, extId, label, hold = 0, offerRef = '' }) {
   if (!Number.isInteger(amount) || amount === 0) return { dup: false, id: null, skipped: true };
   const status = hold > 0 ? 'pending' : 'approved';
-  const row = await db.prepare('INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at, release_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source, ext_id) DO NOTHING RETURNING id')
-    .bind(userId, kind, amount, status, source, extId, clip(label, 140), now(), hold > 0 ? now() + hold : 0).first();
+  const row = await db.prepare('INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at, release_at, offer_ref) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source, ext_id) DO NOTHING RETURNING id')
+    .bind(userId, kind, amount, status, source, extId, clip(label, 140), now(), hold > 0 ? now() + hold : 0, clip(offerRef, 80)).first();
   if (!row) return { dup: true };
   if (status === 'approved') await applyApproved(db, s, { id: row.id, user_id: userId, kind, amount });
   await notifyCredit(db, { id: row.id, user_id: userId, kind, amount, status, label, release_at: hold > 0 ? now() + hold : 0 });
@@ -396,7 +396,7 @@ async function postback(db, req, slug, ip) {
   }
   const cents = Math.round(amt * wall.usd_per_unit * 100);
   if (cents <= 0) { await log('zero amount'); return new Response('1'); }
-  const r = await credit(db, s, { userId: uid, kind: 'offer', amount: cents, source: 'wall:' + slug, extId: txid, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5 });
+  const r = await credit(db, s, { userId: uid, kind: 'offer', amount: cents, source: 'wall:' + slug, extId: txid, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5, offerRef: pick('offer_id', 'offerId', 'campaign_id', 'campaignId') });
   await log(r.dup ? 'duplicate' : 'credited ' + cents + 'c' + (r.status === 'pending' ? ' (pending)' : ''));
   return new Response('1');
 }
@@ -435,9 +435,23 @@ export async function onRequest({ request, env, params }) {
       return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': a.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
     }
     if (path === '/live' && M === 'GET') {
-      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
+      const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, t.source, t.offer_ref, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];
       const paid = (await db.prepare("SELECT c.amount, c.method, c.updated_at AS created_at, u.id AS uid, u.name, u.username, u.avatar_v FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = 'paid' AND u.banned = 0 ORDER BY c.updated_at DESC LIMIT 6").all()).results || [];
-      const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : String(r.label || '').split(': ')[0], at: r.created_at, pending: r.status === 'pending' ? 1 : 0 }))
+      // Offer pictures: match the reward to the wall's offer feed by offer ID, or by title for older rewards.
+      const wallRows = (await db.prepare('SELECT w.id, w.slug, w.name, w.color, c.body FROM walls w LEFT JOIN feed_cache c ON c.wall_id = w.id').all()).results || [];
+      const wallBy = {};
+      for (const w of wallRows) {
+        const byId = {}, byTitle = {};
+        for (const o of jparse(w.body || '[]', [])) if (o.img) { byId[o.id] = o.img; byTitle[String(o.t).toLowerCase()] = o.img; }
+        wallBy[w.slug] = { name: w.name, color: w.color, byId, byTitle };
+      }
+      const pic = (r) => {
+        const w = r.source && r.source.startsWith('wall:') ? wallBy[r.source.slice(5)] : null;
+        if (!w) return {};
+        const title = offerName(r.label).split(' · ')[0].toLowerCase();
+        return { img: w.byId[r.offer_ref] || w.byTitle[title] || '', wall: w.name, wc: w.color };
+      };
+      const feed = rows.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: r.kind === 'referral' ? 'referral bonus' : offerName(r.label).split(' · ')[0], at: r.created_at, pending: r.status === 'pending' ? 1 : 0, ...(r.kind === 'offer' ? pic(r) : {}) }))
         .concat(paid.map((r) => ({ uid: r.uid, av: r.avatar_v, n: pubName(r), amount: r.amount, label: 'cashed out · ' + (METHODS[r.method]?.n || r.method), at: r.created_at, out: 1 })))
         .sort((a, b) => b.at - a.at).slice(0, 20);
       return json({ feed });
