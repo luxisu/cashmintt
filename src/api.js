@@ -285,7 +285,8 @@ async function postback(db, req, slug, ip) {
       } else if (ct.includes('form') || bodyText.includes('=')) Object.assign(p, Object.fromEntries(new URLSearchParams(bodyText)));
     } catch (e) {}
   }
-  const pick = (...k) => { for (const x of k) if (p[x] !== undefined && p[x] !== '') return String(p[x]); return ''; };
+  // Skip unfilled placeholders like {USER_ID} or [REWARD] left in the postback URL.
+  const pick = (...k) => { for (const x of k) { const v = p[x]; if (v !== undefined && v !== null && v !== '' && !/^[{\[%].*[}\]%]$/.test(String(v).trim())) return String(v); } return ''; };
   const log = async (result) => { await db.prepare('INSERT INTO postbacks(wall, ip, query, result, created_at) VALUES(?,?,?,?,?)').bind(slug, ip, clip(req.method + ' ' + url.search.replace(/secret=[^&]*/, 'secret=***') + (bodyText ? ' | body: ' + bodyText.replace(/("?(secret|signature|sig|hash|key|token)"?\s*[:=]\s*"?)[^",&]*/gi, '$1***') : ''), 1500), result, now()).run(); };
   const wall = await db.prepare('SELECT * FROM walls WHERE slug = ?').bind(slug).first();
   if (!wall) { await log('unknown wall'); return new Response('unknown wall', { status: 404 }); }
