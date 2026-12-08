@@ -39,6 +39,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS clicks_user ON clicks(user_id, wall, created_at)`,
   `CREATE TABLE IF NOT EXISTS risk(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS risk_user ON risk(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, fp TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '{}', ip TEXT, country TEXT, ua TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, UNIQUE(user_id, fp, device))`,
+  `CREATE INDEX IF NOT EXISTS devices_fp ON devices(fp)`,
   `CREATE TABLE IF NOT EXISTS ip_risk(ip TEXT PRIMARY KEY, vpn INTEGER NOT NULL, why TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tx_id INTEGER, read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id)`,
@@ -725,6 +727,16 @@ export async function onRequest({ request, env, params }) {
     if (!u) return fail('Please log in.', 401);
     if (u.banned) return fail('This account has been suspended. Contact support.', 403);
 
+    if (path === '/device' && M === 'POST') {
+      const f = fpOf(request), dv = deviceOf(request);
+      if (!f) return json({ ok: true });
+      const raw = body.info && typeof body.info === 'object' ? body.info : {}, info = {};
+      for (const k of ['type', 'os', 'model', 'browser', 'screen', 'gpu', 'tz', 'lang']) if (raw[k] != null) info[k] = clip(String(raw[k]), 80);
+      for (const k of ['cores', 'memory', 'touch', 'fonts']) if (Number.isFinite(+raw[k])) info[k] = Math.max(0, Math.min(9999, Math.round(+raw[k] * 10) / 10));
+      await db.prepare('INSERT INTO devices(user_id, fp, device, info, ip, country, ua, first_seen, last_seen) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id, fp, device) DO UPDATE SET info = excluded.info, ip = excluded.ip, country = excluded.country, ua = excluded.ua, last_seen = excluded.last_seen')
+        .bind(u.id, f, dv, JSON.stringify(info), ip, country, clip(request.headers.get('user-agent'), 200), now(), now()).run();
+      return json({ ok: true });
+    }
     if (path === '/me' && M === 'GET') {
       await touch(db, u);
       { const dv = deviceOf(request), f = fpOf(request);
@@ -743,11 +755,11 @@ export async function onRequest({ request, env, params }) {
       await touch(db, u);
       const after = Math.max(0, parseInt(new URL(request.url).searchParams.get('after') || '0', 10) || 0);
       const rows = after
-        ? (await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v FROM chat c JOIN users u ON u.id = c.user_id WHERE c.id > ? AND c.deleted = 0 ORDER BY c.id LIMIT 100').bind(after).all()).results || []
-        : ((await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v FROM chat c JOIN users u ON u.id = c.user_id WHERE c.deleted = 0 ORDER BY c.id DESC LIMIT 60').all()).results || []).reverse();
+        ? (await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email FROM chat c JOIN users u ON u.id = c.user_id WHERE c.id > ? AND c.deleted = 0 ORDER BY c.id LIMIT 100').bind(after).all()).results || []
+        : ((await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email FROM chat c JOIN users u ON u.id = c.user_id WHERE c.deleted = 0 ORDER BY c.id DESC LIMIT 60').all()).results || []).reverse();
       const removed = ((await db.prepare('SELECT id FROM chat WHERE deleted = 1 AND created_at > ?').bind(now() - 6 * 36e5).all()).results || []).map((r) => r.id);
       const sup = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).first()).n;
-      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: r.cname === 'Cashmint Team' ? r.cname : pubName(r), av: r.cname === 'Cashmint Team' ? 0 : r.avatar_v, t: r.body, at: r.created_at })), removed, support_unread: sup });
+      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: pubName(r), av: r.avatar_v, owner: isAdmin(env, r), t: r.body, at: r.created_at })), removed, support_unread: sup });
     }
     if (path === '/chat' && M === 'POST') {
       const t = clip(String(body.body || '').replace(/\s+/g, ' '), 300);
@@ -757,7 +769,7 @@ export async function onRequest({ request, env, params }) {
       if (last && now() - last.created_at < 4000) return fail('You\'re sending messages too fast. Wait a few seconds.', 429);
       const recent = (await db.prepare('SELECT COUNT(*) AS n FROM chat WHERE user_id = ? AND created_at > ?').bind(u.id, now() - 10 * 6e4).first()).n;
       if (recent >= 20 && !isAdmin(env, u)) return fail('You\'ve sent a lot of messages. Take a short break.', 429);
-      const r = await db.prepare('INSERT INTO chat(user_id, name, body, created_at) VALUES(?,?,?,?) RETURNING id').bind(u.id, isAdmin(env, u) ? 'Cashmint Team' : shortName(u.name), t, now()).first();
+      const r = await db.prepare('INSERT INTO chat(user_id, name, body, created_at) VALUES(?,?,?,?) RETURNING id').bind(u.id, shortName(u.name), t, now()).first();
       return json({ ok: true, id: r.id });
     }
     if (/^\/chat\/\d+\/delete$/.test(path) && M === 'POST') {
@@ -1053,7 +1065,13 @@ export async function onRequest({ request, env, params }) {
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
         const risk = (await db.prepare('SELECT kind, detail, created_at FROM risk WHERE user_id = ? ORDER BY id DESC LIMIT 40').bind(id).all()).results || [];
-        return json({ user, linked: await linkedAccounts(db, id), logins, cashouts, risk });
+        const devices = (await db.prepare('SELECT fp, device, info, ip, country, ua, first_seen, last_seen FROM devices WHERE user_id = ? ORDER BY last_seen DESC LIMIT 10').bind(id).all()).results || [];
+        for (const d of devices) {
+          try { d.info = JSON.parse(d.info); } catch (e) { d.info = {}; }
+          d.shared_fp = (await db.prepare('SELECT DISTINCT u.id, u.name FROM logins l JOIN users u ON u.id = l.user_id WHERE l.fp = ? AND l.user_id != ? LIMIT 10').bind(d.fp, id).all()).results || [];
+          d.shared_dev = d.device ? (await db.prepare('SELECT DISTINCT u.id, u.name FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ? AND l.user_id != ? LIMIT 10').bind(d.device, id).all()).results || [] : [];
+        }
+        return json({ user, linked: await linkedAccounts(db, id), logins, cashouts, risk, devices });
       }
       if (/^users\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1];
