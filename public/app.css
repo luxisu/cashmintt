@@ -1741,3 +1741,10 @@ a.pd:hover{transform:translateY(-4px)}
 .annsw input:focus-visible+span{outline:2px solid var(--em);outline-offset:2px}
 .wunp{display:flex;align-items:flex-start;gap:6px;margin-top:6px;font-size:12.5px;font-weight:600;color:#ffb35c;line-height:1.45}
 .wunp .i{flex:none;margin-top:2px}
+/* crypto payment detection */
+.dets{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:14px;border-radius:16px;background:var(--bg1);box-shadow:inset 0 0 0 1px var(--line)}
+.dets>div{flex:1;min-width:0}.dets b{display:block;font-size:14px}.dets small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.detd{flex:none;width:10px;height:10px;border-radius:50%;background:var(--dim)}
+.dets.on .detd{background:var(--em);box-shadow:0 0 0 4px rgba(76,240,174,.18);animation:blink 2s ease-in-out infinite}
+.autop{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--em);font-weight:700}
+.autow{display:flex;align-items:flex-start;gap:6px;margin-top:10px;font-size:12.5px;color:var(--mut);line-height:1.45}.autow .i{flex:none;margin-top:2px;color:var(--em)}

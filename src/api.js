@@ -47,7 +47,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '' };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -67,7 +67,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
@@ -493,6 +493,99 @@ async function postback(env, db, req, slug, ip) {
   return new Response('1');
 }
 
+/* ---------- automatic crypto payment detection ---------- */
+// Watches the blockchain for payments you send to members' crypto addresses and marks matching cash outs as paid.
+const CRYPTO = ['btc', 'ltc', 'eth', 'usdt', 'sol'];
+const TX_LINK = { btc: 'https://mempool.space/tx/', ltc: 'https://litecoinspace.org/tx/', eth: 'https://etherscan.io/tx/', usdt: 'https://etherscan.io/tx/', sol: 'https://solscan.io/tx/' };
+const USDT_ERC20 = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+async function getJSON(url, opt = {}) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  try { const r = await fetch(url, { ...opt, signal: ctl.signal, headers: { accept: 'application/json', 'user-agent': 'Cashmint payout watcher', ...(opt.headers || {}) } }); if (!r.ok) throw new Error(new URL(url).host + ' HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+function chainHosts(env) {
+  const b = env.CHAIN_API_BASE; // only used by tests
+  return b ? { btc: b + '/btc', ltc: b + '/ltc', blockscout: b + '/eth', sol: b + '/sol', price: b + '/price' }
+    : { btc: 'https://mempool.space', ltc: 'https://litecoinspace.org', blockscout: 'https://eth.blockscout.com', sol: 'https://api.mainnet-beta.solana.com', price: 'https://api.coingecko.com' };
+}
+// Incoming payments to an address: [{ hash, from: [addresses], amount (coin units), time (ms) }]
+async function incoming(env, method, addr) {
+  const H = chainHosts(env);
+  if (method === 'btc' || method === 'ltc') {
+    const txs = await getJSON(H[method] + '/api/address/' + addr + '/txs');
+    return txs.map((t) => ({ hash: t.txid, from: (t.vin || []).map((v) => v.prevout && v.prevout.scriptpubkey_address).filter(Boolean), amount: (t.vout || []).filter((o) => o.scriptpubkey_address === addr).reduce((x, o) => x + o.value, 0) / 1e8, time: t.status && t.status.block_time ? t.status.block_time * 1000 : now() })).filter((x) => x.amount > 0);
+  }
+  if (method === 'eth') {
+    const j = await getJSON(H.blockscout + '/api/v2/addresses/' + addr + '/transactions?filter=to');
+    return (j.items || []).filter((t) => t.to && String(t.to.hash).toLowerCase() === addr.toLowerCase() && t.status !== 'error' && t.result !== 'error').map((t) => ({ hash: t.hash, from: [String(t.from && t.from.hash || '').toLowerCase()], amount: Number(t.value) / 1e18, time: Date.parse(t.timestamp) || now() }));
+  }
+  if (method === 'usdt') {
+    const j = await getJSON(H.blockscout + '/api/v2/addresses/' + addr + '/token-transfers?type=ERC-20&filter=to&token=' + USDT_ERC20);
+    return (j.items || []).filter((t) => t.to && String(t.to.hash).toLowerCase() === addr.toLowerCase()).map((t) => ({ hash: t.transaction_hash || t.tx_hash, from: [String(t.from && t.from.hash || '').toLowerCase()], amount: Number(t.total && t.total.value || 0) / 10 ** Number(t.total && t.total.decimals || 6), time: Date.parse(t.timestamp) || now() }));
+  }
+  if (method === 'sol') {
+    const rpc = (m, params) => getJSON(H.sol, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params }) });
+    const sigs = ((await rpc('getSignaturesForAddress', [addr, { limit: 5 }])).result || []).filter((x) => !x.err);
+    const out = [];
+    for (const sg of sigs) {
+      const t = (await rpc('getTransaction', [sg.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }])).result;
+      if (!t || !t.meta || t.meta.err) continue;
+      const keys = t.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+      const i = keys.indexOf(addr);
+      if (i < 0) continue;
+      const amt = (t.meta.postBalances[i] - t.meta.preBalances[i]) / 1e9;
+      if (amt > 0) out.push({ hash: sg.signature, from: [keys[0]], amount: amt, time: (t.blockTime || sg.blockTime || 0) * 1000 || now() });
+    }
+    return out;
+  }
+  return [];
+}
+async function cryptoPrices(env) {
+  const j = await getJSON(chainHosts(env).price + '/api/v3/simple/price?ids=bitcoin,litecoin,ethereum,solana&vs_currencies=usd');
+  return { btc: j.bitcoin && j.bitcoin.usd, ltc: j.litecoin && j.litecoin.usd, eth: j.ethereum && j.ethereum.usd, sol: j.solana && j.solana.usd, usdt: 1 };
+}
+async function markPaid(db, c, note, txHash, auto) {
+  await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = ?, auto_paid = ?, updated_at = ? WHERE id = ? AND status = 'requested'").bind(note, txHash || null, auto ? 1 : 0, now(), c.id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + c.id)]);
+  const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
+  await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
+}
+export async function checkPayouts(env, db) {
+  const s = await settings(db), res = { checked: 0, paid: 0, errors: [] };
+  if (!s.auto_detect) return res;
+  const rows = (await db.prepare("SELECT * FROM cashouts WHERE status = 'requested' AND method IN ('btc','ltc','eth','usdt','sol') AND created_at > ? ORDER BY updated_at, id LIMIT 15").bind(now() - 21 * DAY).all()).results || [];
+  if (rows.length) {
+    let prices = null;
+    try { prices = await cryptoPrices(env); } catch (e) { res.errors.push('prices: ' + e.message); }
+    const tol = Math.max(1, Math.min(50, s.detect_tol_pct)) / 100;
+    for (const c of rows) {
+      res.checked++;
+      const price = prices && prices[c.method];
+      if (!price) continue;
+      await db.prepare('UPDATE cashouts SET updated_at = ? WHERE id = ?').bind(now(), c.id).run(); // rotate so every request gets checked
+      let list;
+      try { list = await incoming(env, c.method, c.dest); } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); continue; }
+      const want = c.amount / 100, sender = c.method === 'sol' ? s.payout_from_sol : (c.method === 'eth' || c.method === 'usdt') ? String(s.payout_from_eth || '').toLowerCase() : '';
+      for (const t of list.sort((a, b) => a.time - b.time)) {
+        if (!t.hash || t.time < c.created_at - 5 * 60e3) continue;
+        if (sender && !t.from.includes(sender)) continue;
+        const got = t.amount * price;
+        if (Math.abs(got - want) / want > tol) continue;
+        if (await db.prepare('SELECT 1 FROM cashouts WHERE tx_hash = ?').bind(t.hash).first()) continue;
+        await markPaid(db, c, 'Blockchain tx ' + t.hash, t.hash, true);
+        res.paid++;
+        break;
+      }
+    }
+  }
+  await db.prepare("INSERT INTO settings(k, v) VALUES('pd_last', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify({ at: now(), ...res, errors: res.errors.slice(0, 5) })).run();
+  return res;
+}
+export async function scheduled(env) {
+  if (!env.DB) return;
+  await ensureSchema(env.DB);
+  await checkPayouts(env, env.DB);
+}
+
 /* ---------- router ---------- */
 export async function onRequest({ request, env, params }) {
   const db = env.DB;
@@ -891,7 +984,12 @@ export async function onRequest({ request, env, params }) {
           const prev = await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'paid'").bind(r.user_id).first();
           r.paid_before = prev.n;
         }
-        return json({ rows });
+        let pd = null; try { pd = JSON.parse((await db.prepare("SELECT v FROM settings WHERE k = 'pd_last'").first() || {}).v || 'null'); } catch (e) {}
+        return json({ rows, detect: { on: !!s.auto_detect, last: pd } });
+      }
+      if (a === 'payout-check' && M === 'POST') {
+        const r = await checkPayouts(env, db);
+        return json({ ok: true, ...r });
       }
       if (/^cashouts\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1], note = clip(body.note, 200);
@@ -1022,6 +1120,8 @@ export async function onRequest({ request, env, params }) {
           let v = body[k];
           if (k === 'methods') v = [].concat(v).map(String).filter((x) => METHODS[x]).join(',');
           else if (k === 'ann_v') v = now();
+          else if (k === 'payout_from_eth') { v = String(v || '').trim(); if (v && !/^0x[a-fA-F0-9]{40}$/.test(v)) return fail('Your Ethereum sending address should start with 0x and be 42 characters.'); }
+          else if (k === 'payout_from_sol') { v = String(v || '').trim(); if (v && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) return fail('That is not a valid Solana address.'); }
           else if (k === 'ann_title') v = clip(String(v || '').trim(), 80);
           else if (k === 'ann_text') v = clip(String(v || '').trim(), 240);
           else if (k === 'ann_label') v = clip(String(v || '').trim(), 30);

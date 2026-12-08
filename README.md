@@ -72,3 +72,7 @@ All switchable in **Admin → Settings**:
 - **Rewards without a click** (a postback for someone who never opened that wall on Cashmint) are logged as a fraud signal.
 - Every signal is listed under **Fraud signals** in a member's details; members with recent signals get a red "risk" tag in the list.
 - Offer walls without an IP allowlist or signing secret show an **Unprotected** warning.
+
+## Automatic crypto payment detection
+
+Every 2 minutes (Cloudflare cron trigger in `wrangler.toml`), the site looks at waiting Bitcoin, Litecoin, Ethereum, USDT (ERC-20) and Solana cash outs and checks the member's address on public block explorers (mempool.space, litecoinspace.org, Blockscout, Solana RPC; prices from CoinGecko). When it finds a payment made after the request whose USD value is within the tolerance (default 10%), it marks the cash out paid, saves the transaction link and notifies the member. Each transaction can only pay one cash out. In **Admin → Settings** you can turn it off, change the tolerance, and set your own ETH/USDT and Solana sending addresses so only payments from you count (recommended). **Admin → Cash outs → Check now** runs it immediately.
