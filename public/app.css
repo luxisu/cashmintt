@@ -1327,3 +1327,6 @@ a.lc:hover{border-color:var(--line2)}
 @media(max-width:520px){#a-sort{max-width:118px;font-size:14px}.tools4 label.fb4{padding:0 4px 0 10px!important}}
 .oc4 .rw{white-space:nowrap}
 .aoc .tm{overflow:hidden;text-overflow:ellipsis}
+.dzone{margin-top:18px;padding:14px;border-radius:14px;border:1px solid rgba(242,118,107,.35);background:var(--rdt)}
+.dzone b{color:var(--rd);font-weight:800}
+.dzone p{color:var(--mut);font-size:13px;margin:4px 0 10px}

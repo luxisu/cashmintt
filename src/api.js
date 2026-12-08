@@ -770,6 +770,20 @@ export async function onRequest({ request, env, params }) {
           if (body.action === 'ban') await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
           return json({ ok: true });
         }
+        if (body.action === 'resetstats') {
+          // Permanently wipes a member's money history (e.g. the owner's test account). The account itself stays.
+          if (body.confirm !== 'RESET') return fail('Type RESET to confirm.');
+          await db.batch([
+            db.prepare('DELETE FROM release_images WHERE request_id IN (SELECT id FROM release_requests WHERE user_id = ?)').bind(id),
+            db.prepare('DELETE FROM release_requests WHERE user_id = ?').bind(id),
+            db.prepare('DELETE FROM tx WHERE user_id = ?').bind(id),
+            db.prepare('DELETE FROM cashouts WHERE user_id = ?').bind(id),
+            db.prepare('DELETE FROM daily WHERE user_id = ?').bind(id),
+            db.prepare('DELETE FROM clicks WHERE user_id = ?').bind(id),
+            db.prepare('UPDATE users SET balance = 0, lifetime = 0, ref_earned = 0 WHERE id = ?').bind(id),
+          ]);
+          return json({ ok: true });
+        }
         if (body.action === 'trust' || body.action === 'untrust') {
           await db.prepare('UPDATE users SET trusted = ? WHERE id = ?').bind(body.action === 'trust' ? 1 : 0, id).run();
           return json({ ok: true });
