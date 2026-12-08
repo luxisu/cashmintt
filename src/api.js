@@ -36,6 +36,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS feed_cache(wall_id INTEGER PRIMARY KEY, body TEXT NOT NULL, fetched_at INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS clicks(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, wall TEXT NOT NULL, offer_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS clicks_offer ON clicks(wall, offer_id)`,
+  `CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tx_id INTEGER, read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id)`,
   `CREATE TABLE IF NOT EXISTS ref_aliases(code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
@@ -213,6 +215,23 @@ function normOffer(o) {
 }
 const scaleCents = (c, w) => Math.round(c * w.usd_per_unit * 100);
 
+/* ---------- notifications ---------- */
+const usd = (c) => '$' + (Math.abs(c) / 100).toFixed(2);
+const offerName = (label) => { const p = String(label || '').split(': '); return clip(p.length > 1 ? p.slice(1).join(': ') : p[0], 90) || 'Your offer'; };
+const fmtDate = (ts) => new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+async function notify(db, userId, kind, title, body, txId) {
+  await db.prepare('INSERT INTO notes(user_id, kind, title, body, tx_id, created_at) VALUES(?,?,?,?,?,?)').bind(userId, kind, clip(title, 140), clip(body, 300), txId || null, now()).run();
+}
+async function notifyCredit(db, t) {
+  if (t.kind === 'offer') {
+    if (t.status === 'pending') {
+      const days = Math.max(1, Math.round((t.release_at - now()) / DAY));
+      await notify(db, t.user_id, 'held', '"' + offerName(t.label) + '" tracked', 'Worth ' + usd(t.amount) + '. It\'s on hold for ' + days + (days === 1 ? ' day' : ' days') + ', until ' + fmtDate(t.release_at) + '. Tap to request an early release.', t.id);
+    } else await notify(db, t.user_id, 'credited', '+' + usd(t.amount) + ' from "' + offerName(t.label) + '"', 'Added to your balance and ready to cash out.', t.id);
+  } else if (t.kind === 'referral') await notify(db, t.user_id, 'referral', '+' + usd(t.amount) + ' referral bonus', String(t.label || '').replace(/^Referral: /, '') + ' completed an offer.', t.id);
+  else if (t.kind === 'adjust') await notify(db, t.user_id, 'adjust', (t.amount > 0 ? '+' : '−') + usd(t.amount) + ' balance adjustment', clip(t.label, 200), t.id);
+}
+
 /* ---------- money ---------- */
 // Adds a ledger row once (source + ext_id is unique). Approved rows move the balance.
 async function credit(db, s, { userId, kind, amount, source, extId, label, hold = 0 }) {
@@ -222,6 +241,7 @@ async function credit(db, s, { userId, kind, amount, source, extId, label, hold 
     .bind(userId, kind, amount, status, source, extId, clip(label, 140), now(), hold > 0 ? now() + hold : 0).first();
   if (!row) return { dup: true };
   if (status === 'approved') await applyApproved(db, s, { id: row.id, user_id: userId, kind, amount });
+  await notifyCredit(db, { id: row.id, user_id: userId, kind, amount, status, label, release_at: hold > 0 ? now() + hold : 0 });
   return { dup: false, id: row.id, status };
 }
 async function applyApproved(db, s, t) {
@@ -241,13 +261,14 @@ async function releasePending(db, s, userId) {
   const due = (await db.prepare("SELECT * FROM tx WHERE user_id = ? AND status = 'pending' AND release_at > 0 AND release_at <= ? AND kind != 'cashout'").bind(userId, now()).all()).results || [];
   for (const t of due) {
     const r = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(t.id).run();
-    if (r.meta && r.meta.changes) await applyApproved(db, s, t);
+    if (r.meta && r.meta.changes) { await applyApproved(db, s, t); await notify(db, t.user_id, 'released', usd(t.amount) + ' is now available', '"' + offerName(t.label) + '" finished its hold and was added to your balance.', t.id); }
   }
 }
 async function reverse(db, source, extId) {
   const t = await db.prepare('SELECT * FROM tx WHERE source = ? AND ext_id = ?').bind(source, extId).first();
   if (!t || t.status === 'reversed') return false;
   await db.prepare("UPDATE tx SET status = 'reversed' WHERE id = ?").bind(t.id).run();
+  if (t.kind === 'offer' || t.kind === 'referral') await notify(db, t.user_id, 'reversed', (t.kind === 'referral' ? 'Referral bonus' : '"' + offerName(t.label) + '"') + ' was reversed', usd(t.amount) + ' was removed because the partner rejected the completion.', t.id);
   if (t.status === 'approved') {
     await db.prepare('UPDATE users SET balance = balance - ?, lifetime = lifetime - ? WHERE id = ?').bind(t.amount, t.amount > 0 ? t.amount : 0, t.user_id).run();
     const ref = await db.prepare("SELECT * FROM tx WHERE source = 'ref' AND ext_id = ?").bind('tx:' + t.id).first();
@@ -476,7 +497,9 @@ export async function onRequest({ request, env, params }) {
       const claimed = !!(await db.prepare('SELECT 1 FROM daily WHERE user_id = ? AND day = ?').bind(u.id, today()).first());
       const days = ((await db.prepare('SELECT day FROM daily WHERE user_id = ? ORDER BY day DESC LIMIT 60').bind(u.id).all()).results || []).map((r) => r.day);
       let streak = 0; { const d = new Date(); if (!claimed) d.setUTCDate(d.getUTCDate() - 1); while (days.includes(d.toISOString().slice(0, 10))) { streak++; d.setUTCDate(d.getUTCDate() - 1); } }
-      return json({ user: { ...publicUser(env, u), pending: pend }, daily: { claimed, streak } });
+      const unread = (await db.prepare('SELECT COUNT(*) AS n FROM notes WHERE user_id = ? AND read = 0').bind(u.id).first()).n;
+      const latest = await db.prepare('SELECT id, title FROM notes WHERE user_id = ? ORDER BY id DESC LIMIT 1').bind(u.id).first();
+      return json({ user: { ...publicUser(env, u), pending: pend, unread, latest_note: latest ? latest.id : 0, latest_title: latest ? latest.title : '' }, daily: { claimed, streak } });
     }
     if (path === '/chat' && M === 'GET') {
       await touch(db, u);
@@ -632,6 +655,15 @@ export async function onRequest({ request, env, params }) {
       await db.batch([db.prepare('DELETE FROM avatars WHERE user_id = ?').bind(u.id), db.prepare('UPDATE users SET avatar_v = 0 WHERE id = ?').bind(u.id)]);
       return json({ ok: true });
     }
+    if (path === '/notifications' && M === 'GET') {
+      const rows = (await db.prepare(`SELECT n.*, t.status AS tx_status, t.amount AS tx_amount, t.label AS tx_label, t.kind AS tx_kind, (SELECT r.status FROM release_requests r WHERE r.tx_id = n.tx_id ORDER BY r.id DESC LIMIT 1) AS release_status
+        FROM notes n LEFT JOIN tx t ON t.id = n.tx_id WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 50`).bind(u.id).all()).results || [];
+      return json({ rows: rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, read: !!n.read, at: n.created_at, tx: n.tx_id || 0, can_release: n.tx_status === 'pending' && n.tx_kind !== 'cashout' && n.release_status !== 'requested', release_status: n.release_status || '', tx_label: n.tx_label || '', tx_amount: n.tx_amount || 0 })) });
+    }
+    if (path === '/notifications/read' && M === 'POST') {
+      await db.prepare('UPDATE notes SET read = 1 WHERE user_id = ? AND read = 0').bind(u.id).run();
+      return json({ ok: true });
+    }
     if (path === '/daily' && M === 'POST') {
       if (!(s.daily_bonus > 0)) return fail('The daily bonus is turned off right now.');
       const r = await db.prepare('INSERT INTO daily(user_id, day) VALUES(?, ?) ON CONFLICT DO NOTHING RETURNING day').bind(u.id, today()).first();
@@ -747,6 +779,10 @@ export async function onRequest({ request, env, params }) {
           if (note.length < 3) return fail('Give a reason. The member sees it.');
           await db.batch([db.prepare("UPDATE cashouts SET status = 'forfeited', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved', label = label || ' (forfeited)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else return fail('Unknown action');
+        const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
+        if (body.action === 'paid') await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
+        else if (body.action === 'reject') await notify(db, c.user_id, 'cashout_rejected', 'Cash out rejected', usd(c.amount) + ' was returned to your balance.' + (note ? ' Reason: ' + note : ''));
+        else await notify(db, c.user_id, 'cashout_forfeited', 'Cash out forfeited', 'Your ' + usd(c.amount) + ' cash out was forfeited. Reason: ' + note);
         return json({ ok: true });
       }
       if (a === 'users' && M === 'GET') {
@@ -780,6 +816,7 @@ export async function onRequest({ request, env, params }) {
             db.prepare('DELETE FROM cashouts WHERE user_id = ?').bind(id),
             db.prepare('DELETE FROM daily WHERE user_id = ?').bind(id),
             db.prepare('DELETE FROM clicks WHERE user_id = ?').bind(id),
+            db.prepare('DELETE FROM notes WHERE user_id = ?').bind(id),
             db.prepare('UPDATE users SET balance = 0, lifetime = 0, ref_earned = 0 WHERE id = ?').bind(id),
           ]);
           return json({ ok: true });
@@ -861,10 +898,13 @@ export async function onRequest({ request, env, params }) {
           const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(r.tx_id).run();
           if (up.meta && up.meta.changes) await applyApproved(db, s, t);
           await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id).run();
+          await notify(db, r.user_id, 'release_ok', 'Early release approved', usd(t.amount) + ' from "' + offerName(t.label) + '" is now in your balance.' + (note ? ' ' + note : ''), t.id);
           return json({ ok: true, released: !!(up.meta && up.meta.changes) });
         }
         if (body.action === 'deny') {
           await db.prepare("UPDATE release_requests SET status = 'denied', admin_note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id).run();
+          const tt = await db.prepare('SELECT label, amount FROM tx WHERE id = ?').bind(r.tx_id).first();
+          await notify(db, r.user_id, 'release_no', 'Early release denied', '"' + offerName(tt && tt.label) + '" stays on hold.' + (note ? ' Reason: ' + note : ''), r.tx_id);
           return json({ ok: true });
         }
         return fail('Unknown action');
