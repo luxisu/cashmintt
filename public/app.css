@@ -2205,3 +2205,17 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .fcapt b{color:var(--ink)}
 .fcapb{height:6px;border-radius:99px;background:var(--bg3);overflow:hidden}
 .fcapb i{display:block;height:100%;background:var(--em);border-radius:99px}
+
+/* fake-out: the coin settles on the other color, catches its edge, and tips over to the real result */
+.ftoss.go.fake .farc{animation-name:farc3}
+.ftoss.go.fake .fflip{animation-name:fflip3}
+.ftoss.go.fake .fshadow2{animation-name:fshd3}
+.ftoss.go.fake .farena{animation-name:fcam3}
+.ftoss.go.fake .fduel .fpl{animation-name:fdimp3}
+@keyframes farc3{0%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.65,.35,1)}15%{transform:translateY(-165px) translateZ(70px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}26%{transform:translateY(-46px) translateZ(20px);animation-timing-function:cubic-bezier(.3,0,.7,1)}74%{transform:translateY(-12px) translateZ(4px);animation-timing-function:cubic-bezier(.6,0,1,.6)}78%{transform:translateY(0)}82%{transform:translateY(-3px)}85%{transform:translateY(0);animation-timing-function:cubic-bezier(.2,.7,.4,1)}91%{transform:translateY(-38px) translateZ(14px);animation-timing-function:cubic-bezier(.6,0,.9,.5)}96%{transform:translateY(0)}98.5%{transform:translateY(-6px)}100%{transform:translateY(0)}}
+@keyframes fflip3{0%{transform:rotateX(0)}15%{transform:rotateX(calc(var(--end)*.5))}26%{transform:rotateX(calc(var(--end)*.76));animation-timing-function:cubic-bezier(.15,.55,.25,1)}74%{transform:rotateX(calc(var(--end) - 196deg)) rotateY(3deg);animation-timing-function:cubic-bezier(.5,0,1,1)}78%{transform:rotateX(calc(var(--end) - 176deg)) rotateY(-2deg)}82%{transform:rotateX(calc(var(--end) - 183deg))}85%{transform:rotateX(calc(var(--end) - 180deg)) rotateY(0);animation-timing-function:cubic-bezier(.3,.6,.4,1)}91%{transform:rotateX(calc(var(--end) - 70deg)) rotateY(4deg);animation-timing-function:cubic-bezier(.5,0,.8,.6)}96%{transform:rotateX(calc(var(--end) + 8deg))}98.5%{transform:rotateX(calc(var(--end) - 3deg))}100%{transform:rotateX(var(--end)) rotateY(0)}}
+@keyframes fshd3{0%{transform:scale(1);opacity:.55}15%{transform:scale(.35);opacity:.12}26%{transform:scale(.8);opacity:.4}74%{transform:scale(.94);opacity:.5}78%,85%{transform:scale(1);opacity:.62}91%{transform:scale(.7);opacity:.35}96%,100%{transform:scale(1);opacity:.55}}
+@keyframes fcam3{0%,24%{transform:scale(1)}33%{transform:scale(1.14)}74%{transform:scale(1.2)}80%{transform:scale(1.08)}86%{transform:scale(1.2)}96%,100%{transform:scale(1)}}
+@keyframes fdimp3{0%,24%{opacity:1;filter:none}33%,74%{opacity:.35;filter:blur(1px)}80%{opacity:.75;filter:none}86%{opacity:.35;filter:blur(1px)}96%,100%{opacity:1;filter:none}}
+.ftoss.go.fake .fpulse{animation-name:fbeat3}
+@keyframes fbeat3{0%,30%{opacity:0;transform:scale(.7)}38%{opacity:.6;transform:scale(1)}46%{opacity:0;transform:scale(1.35)}48%{opacity:0;transform:scale(.7)}56%{opacity:.6;transform:scale(1)}64%{opacity:0;transform:scale(1.35)}100%{opacity:0}}
