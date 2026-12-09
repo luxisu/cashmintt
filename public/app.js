@@ -428,6 +428,7 @@ async function refresh(){await loadMe();render(true)}
 
 /* ---------- actions ---------- */
 const A={};A.udet=udet;
+A.fscr=el=>{const r=document.getElementById(el.dataset.v);if(!r)return;const card=r.firstElementChild;const step=card?Math.max(card.getBoundingClientRect().width+14,Math.floor(r.clientWidth/(card.getBoundingClientRect().width+14))*(card.getBoundingClientRect().width+14)):r.clientWidth*.8;r.scrollBy({left:(+el.dataset.d)*step,behavior:'smooth'})};
 A.close=closeDlg;document.addEventListener('change',e=>{if(e.target&&e.target.name==='bo-type'){const pt=e.target.value==='partner';const bf=$('#bo-budf'),pf=$('#bo-pf');if(bf)bf.hidden=pt;if(pf)pf.hidden=!pt;const wa=$('#bo-wall');if(wa&&wa.options[0])wa.options[0].disabled=pt;if(pt&&wa&&!wa.value&&wa.options[1])wa.value=wa.options[1].value}});A.bcredit=async el=>{try{await api('/admin/boosts/'+el.dataset.id+'/credit',{hide:+el.dataset.v});await loadCfg();toast(+el.dataset.v?'Partner name hidden':'Partner name shown');render(true)}catch(e){toast(e.message,'bad')}};
 A.bstop=async el=>{try{await api('/admin/boosts/'+el.dataset.id+'/stop',{});await loadCfg();toast('Boost stopped');render(true)}catch(e){toast(e.message,'bad')}};
 A.bnew=()=>{const ws=(DATA.admin&&DATA.admin.rows)||CFG.walls;dlg('Start a boost','Members get this much extra on every reward from the chosen wall while it runs. It\'s paid automatically, held like normal rewards, and taken back if the partner reverses the offer.',`<form id="f-boost" novalidate><div class="lbl" style="margin-bottom:8px">Who pays the extra?</div><div class="btype"><label><input type="radio" name="bo-type" value="real" checked><span><b>Cashmint pays it</b><small>Members get extra on top of the partner reward, from your share</small></span></label><label><input type="radio" name="bo-type" value="partner"><span><b>The partner is boosting</b><small>Label only: the wall already pays more, you just show it as boosted</small></span></label></div><div class="fld"><label for="bo-wall">Offer wall</label><select id="bo-wall"><option value="">All offer walls</option>${ws.map(w=>`<option value="${esc(w.slug)}">${esc(w.name)}</option>`).join('')}</select></div>
@@ -653,4 +654,9 @@ document.addEventListener('pointerup',()=>{if(drag){drag.t.classList.remove('dra
 document.addEventListener('click',e=>{if(moved&&e.target.closest('#lvt')){e.preventDefault();e.stopPropagation();moved=false}},true);
 document.addEventListener('dragstart',e=>{if(e.target.closest&&e.target.closest('#lvt'))e.preventDefault()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-lvs]');if(!b)return;const t=document.getElementById('lvt');if(t)t.scrollBy({left:(+b.dataset.lvs)*Math.max(200,t.clientWidth*.7),behavior:'smooth'})});
+})();
+/* Fresh picks arrows: scroll the row and dim an arrow at the end */
+(()=>{const upd=r=>{if(!r)return;const nav=r.parentElement&&r.parentElement.querySelector('.nav');if(!nav)return;const max=r.scrollWidth-r.clientWidth-2;nav.querySelectorAll('[data-act="fscr"]').forEach(b=>{const end=+b.dataset.d<0?r.scrollLeft<=2:r.scrollLeft>=max;b.disabled=max<=0||end})};
+document.addEventListener('scroll',e=>{if(e.target&&e.target.classList&&e.target.classList.contains('fs4'))upd(e.target)},true);
+const sweep=()=>document.querySelectorAll('.fs4').forEach(upd);new MutationObserver(()=>requestAnimationFrame(sweep)).observe(document.body,{childList:true,subtree:true});addEventListener('resize',sweep);
 })();

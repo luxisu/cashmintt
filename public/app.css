@@ -2053,3 +2053,5 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .ntx{min-width:0}
 .ntx b,.ntx small{overflow-wrap:anywhere}
 .lst .s{overflow-wrap:anywhere}
+.nav .arw:disabled{opacity:.35;cursor:default;pointer-events:none}
+.nav .arw:not(:disabled){opacity:1}
