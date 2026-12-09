@@ -936,7 +936,7 @@ export async function onRequest({ request, env, params }) {
       if (!isAdmin(env, { email }) && (await signupLimited(db, s, ip))) return fail('An account was already created from this network recently. Only one account per person is allowed. If someone in your home already uses Cashmint, contact support.', 429);
       if (s.one_per_device && !isAdmin(env, { email }) && (await deviceTaken(env, db, deviceOf(request)))) return fail(DEVICE_MSG, 409);
       const inv = await inviteFor(env, db, s, ref, email);
-      if (!inv.ok) return fail(inv.error, 403);
+      if (!inv.ok) return fail(inv.error, s.invite_only ? 403 : 400);
       const salt = rand(16), pass = await hashPw(pw, salt);
       const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: inv.referrerId || null, ip, country }) };
       await useInvite(db, u.id, inv);
