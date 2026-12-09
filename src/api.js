@@ -967,7 +967,7 @@ export async function onRequest({ request, env, params }) {
     }
     if (/^\/release\/image\/\d+$/.test(path) && M === 'GET') {
       const img = await db.prepare('SELECT i.mime, i.data, r.user_id FROM release_images i JOIN release_requests r ON r.id = i.request_id WHERE i.id = ?').bind(+path.split('/')[3]).first();
-      if (!img || (img.user_id !== u.id && !isAdmin(env, u))) return new Response('not found', { status: 404 });
+      if (!img || (img.user_id !== u.id && !isAdmin(env, u) && !isMod(env, u))) return new Response('not found', { status: 404 });
       return new Response(Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0)), { headers: { 'content-type': img.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
     }
     if (path === '/refcode' && M === 'POST') {
@@ -1097,12 +1097,14 @@ export async function onRequest({ request, env, params }) {
       const a = path.slice(7);
       // Moderators: review cash outs (approve or reject), look up members (devices, fingerprints, flags), ban or freeze, and see conversions.
       if (mod) {
-        const okGet = M === 'GET' && (a === 'overview' || a === 'cashouts' || a === 'users' || /^users\/\d+$/.test(a) || a === 'conversions');
-        const okPost = M === 'POST' && ((/^cashouts\/\d+$/.test(a) && ['approve', 'reject'].includes(body.action)) || (/^users\/\d+$/.test(a) && ['ban', 'unban', 'freeze', 'unfreeze'].includes(body.action)));
+        const okGet = M === 'GET' && (a === 'overview' || a === 'cashouts' || a === 'users' || /^users\/\d+$/.test(a) || a === 'conversions' || a === 'releases' || a === 'support' || /^support\/\d+$/.test(a));
+        const okPost = M === 'POST' && ((/^cashouts\/\d+$/.test(a) && ['approve', 'reject'].includes(body.action)) || (/^users\/\d+$/.test(a) && ['ban', 'unban', 'freeze', 'unfreeze'].includes(body.action)) || /^releases\/\d+$/.test(a) || /^support\/\d+(\/(close|reopen))?$/.test(a));
         if (!okGet && !okPost) return fail('Only the owner can do that.', 403);
         if (a === 'overview') {
           const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).first()).n || 0;
-          return json({ mod: true, users: await q('SELECT COUNT(*) AS n FROM users'), new7: await q('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now() - 7 * DAY), queue: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'requested'"), approvedN: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'approved'") });
+          return json({ mod: true, users: await q('SELECT COUNT(*) AS n FROM users'), new7: await q('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now() - 7 * DAY), queue: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'requested'"), approvedN: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'approved'"),
+            releases: await q("SELECT COUNT(*) AS n FROM release_requests WHERE status = 'requested'"),
+            supportOpen: await q("SELECT COUNT(DISTINCT s.user_id) AS n FROM support s LEFT JOIN support_threads t ON t.user_id = s.user_id WHERE COALESCE(t.status, 'open') = 'open'") });
         }
         if (/^users\/\d+$/.test(a) && M === 'POST') {
           const t = await db.prepare('SELECT email, is_mod FROM users WHERE id = ?').bind(+a.split('/')[1]).first();

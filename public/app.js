@@ -276,7 +276,7 @@ V.support=()=>ph('Help','Answers to common questions.',`<a class="btn sec" href=
 
 /* ---------- admin ---------- */
 let aTab='cashouts',coSt='requested',uQ='';
-const MOD_TABS=['cashouts','users','conversions'];
+const MOD_TABS=['cashouts','releases','support','users','conversions'];
 L.admin=async()=>{if(!ME.admin&&ME.mod){if(!MOD_TABS.includes(aTab))aTab='cashouts';if(!['requested','approved','rejected'].includes(coSt))coSt='requested'}const ov=await api('/admin/overview');let d={};
  if(aTab==='cashouts')d=await api('/admin/cashouts?status='+coSt);
  if(aTab==='users')d=await api('/admin/users?q='+encodeURIComponent(uQ));
@@ -326,7 +326,7 @@ V.admin=d=>{const o=d.ov;
  if(aTab==='conversions')b=convHTML(d);
  if(aTab==='releases')b=relAdminHTML(d);
  if(aTab==='postbacks')b=`<div class="sf scroll">${d.rows.length?`<table><thead><tr><th>When</th><th>Wall</th><th>Result</th><th class="hide-s">Request</th></tr></thead><tbody>${d.rows.map(r=>`<tr><td style="white-space:nowrap">${when(r.created_at)}</td><td>${esc(r.wall)}</td><td><span class="tag ${/^credited|reversed/.test(r.result)?'t-ok':r.result==='duplicate'?'':'t-bad'}">${esc(r.result)}</span></td><td class="hide-s"><code style="font-size:12px;word-break:break-all">${esc(r.query)}</code></td></tr>`).join('')}</tbody></table>`:emptyS('list','No postbacks yet','Every call from an offer wall is logged here, including rejected ones.')}</div>`;
- return (o.mod?ph('Moderation','Review cash outs, look up members and handle bans and freezes.'):ph('Admin','Run Cashmint: pay members, manage offer walls and settings.'))+kp+tabs+b};
+ return (o.mod?ph('Moderation','Review cash outs and early releases, answer support tickets, look up members and handle bans and freezes.'):ph('Admin','Run Cashmint: pay members, manage offer walls and settings.'))+kp+tabs+b};
 
 function riskFlags(c){const f=[],by={network:[],device:[],payout:[]};(c.linked||[]).forEach(x=>x.why.forEach(w=>by[w]&&by[w].push(x)));
  if(by.payout.length)f.push(['bad','Payout address also used by '+by.payout.map(x=>'#'+x.id).join(', ')]);
