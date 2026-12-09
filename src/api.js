@@ -70,7 +70,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -128,6 +128,7 @@ async function settings(db) {
   return s;
 }
 const methodList = (s) => String(s.methods).split(',').map((x) => x.trim()).filter((x) => METHODS[x]);
+const isMod = (env, u) => !!u && !!u.is_mod && !isAdmin(env, u);
 const isAdmin = (env, u) => !!u && String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).includes(u.email);
 
 async function currentUser(db, req) {
@@ -322,7 +323,7 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, discord_done: !!u.discord_id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, linked: !!(u.linked_to && !u.link_ok && !u.trusted && !isAdmin(env, u)), admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, mod: isMod(env, u), discord_done: !!u.discord_id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, linked: !!(u.linked_to && !u.link_ok && !u.trusted && !isAdmin(env, u)), admin: isAdmin(env, u) });
 
 async function signupLimited(db, s, ip) {
   if (!ip || !(s.net_signups > 0)) return false;
@@ -657,14 +658,14 @@ async function cryptoPrices(env) {
   return { btc: j.bitcoin && j.bitcoin.usd, ltc: j.litecoin && j.litecoin.usd, eth: j.ethereum && j.ethereum.usd, sol: j.solana && j.solana.usd, usdt: 1 };
 }
 async function markPaid(db, c, note, txHash, auto) {
-  await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = ?, auto_paid = ?, updated_at = ? WHERE id = ? AND status = 'requested'").bind(note, txHash || null, auto ? 1 : 0, now(), c.id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + c.id)]);
+  await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = ?, auto_paid = ?, updated_at = ? WHERE id = ? AND status IN ('requested','approved')").bind(note, txHash || null, auto ? 1 : 0, now(), c.id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + c.id)]);
   const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
   await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
 }
 export async function checkPayouts(env, db) {
   const s = await settings(db), res = { checked: 0, paid: 0, errors: [] };
   if (!s.auto_detect) return res;
-  const rows = (await db.prepare("SELECT * FROM cashouts WHERE status = 'requested' AND method IN ('btc','ltc','eth','usdt','sol') AND created_at > ? ORDER BY updated_at, id LIMIT 15").bind(now() - 21 * DAY).all()).results || [];
+  const rows = (await db.prepare("SELECT * FROM cashouts WHERE status IN ('requested','approved') AND method IN ('btc','ltc','eth','usdt','sol') AND created_at > ? ORDER BY updated_at, id LIMIT 15").bind(now() - 21 * DAY).all()).results || [];
   if (rows.length) {
     let prices = null;
     try { prices = await cryptoPrices(env); } catch (e) { res.errors.push('prices: ' + e.message); }
@@ -844,11 +845,11 @@ export async function onRequest({ request, env, params }) {
       await touch(db, u);
       const after = Math.max(0, parseInt(new URL(request.url).searchParams.get('after') || '0', 10) || 0);
       const rows = after
-        ? (await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email FROM chat c JOIN users u ON u.id = c.user_id WHERE c.id > ? AND c.deleted = 0 ORDER BY c.id LIMIT 100').bind(after).all()).results || []
-        : ((await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email FROM chat c JOIN users u ON u.id = c.user_id WHERE c.deleted = 0 ORDER BY c.id DESC LIMIT 60').all()).results || []).reverse();
+        ? (await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email, u.is_mod FROM chat c JOIN users u ON u.id = c.user_id WHERE c.id > ? AND c.deleted = 0 ORDER BY c.id LIMIT 100').bind(after).all()).results || []
+        : ((await db.prepare('SELECT c.id, c.user_id, c.name AS cname, c.body, c.created_at, u.name, u.username, u.avatar_v, u.email, u.is_mod FROM chat c JOIN users u ON u.id = c.user_id WHERE c.deleted = 0 ORDER BY c.id DESC LIMIT 60').all()).results || []).reverse();
       const removed = ((await db.prepare('SELECT id FROM chat WHERE deleted = 1 AND created_at > ?').bind(now() - 6 * 36e5).all()).results || []).map((r) => r.id);
       const sup = (await db.prepare('SELECT COUNT(*) AS n FROM support WHERE user_id = ? AND from_admin = 1 AND seen = 0').bind(u.id).first()).n;
-      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: pubName(r), av: r.avatar_v, owner: isAdmin(env, r), t: r.body, at: r.created_at })), removed, support_unread: sup });
+      return json({ me: u.id, admin: isAdmin(env, u), online: await onlineCount(db), messages: rows.map((r) => ({ id: r.id, uid: r.user_id, n: pubName(r), av: r.avatar_v, owner: isAdmin(env, r), mod: isMod(env, r), t: r.body, at: r.created_at })), removed, support_unread: sup });
     }
     if (path === '/chat' && M === 'POST') {
       const t = clip(String(body.body || '').replace(/\s+/g, ' '), 300);
@@ -1048,7 +1049,7 @@ export async function onRequest({ request, env, params }) {
       // Trusted members (set by an admin) skip the new-account wait and the daily limit.
       if (!u.trusted && s.min_account_hours > 0 && now() - u.created_at < s.min_account_hours * 36e5) { const h = s.min_account_hours, left = Math.ceil((u.created_at + h * 36e5 - now()) / 36e5); return fail('New accounts can cash out ' + (h % 24 === 0 ? (h / 24 === 1 ? '1 day' : h / 24 + ' days') : h + ' hours') + ' after signing up. Try again in ' + (left >= 24 ? Math.ceil(left / 24) + (Math.ceil(left / 24) === 1 ? ' day' : ' days') : left + (left === 1 ? ' hour' : ' hours')) + '.'); }
       if (!u.trusted && s.max_cashouts_day > 0) {
-        const today_n = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','paid') AND created_at > ?").bind(u.id, now() - DAY).first()).n;
+        const today_n = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','approved','paid') AND created_at > ?").bind(u.id, now() - DAY).first()).n;
         if (today_n >= s.max_cashouts_day) return fail('You can cash out ' + s.max_cashouts_day + ' times per day. Try again tomorrow.');
       }
       if (s.block_shared_payout) {
@@ -1058,7 +1059,7 @@ export async function onRequest({ request, env, params }) {
       { const g = await guard(env, db, s, request, u, ip, country, 'cashout'); if (g) return fail(g, 403); }
       await reviewUser(env, db, s, u.id, 'cashout');
       if ((await db.prepare('SELECT frozen FROM users WHERE id = ?').bind(u.id).first()).frozen) return fail('Your withdrawals are frozen for a quick security check. Contact support.', 403);
-      const open = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'requested'").bind(u.id).first()).n;
+      const open = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status IN ('requested','approved')").bind(u.id).first()).n;
       if (open >= 3) return fail('You already have 3 cash outs waiting. Wait for those to be paid first.');
       const r = await db.prepare('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, u.id, amount).run();
       if (!r.meta || !r.meta.changes) return fail('Your balance is too low for that amount.');
@@ -1091,16 +1092,33 @@ export async function onRequest({ request, env, params }) {
 
     /* admin */
     if (path.startsWith('/admin/')) {
-      if (!isAdmin(env, u)) return fail('Admins only.', 403);
+      const owner = isAdmin(env, u), mod = isMod(env, u);
+      if (!owner && !mod) return fail('Admins only.', 403);
       const a = path.slice(7);
+      // Moderators: review cash outs (approve or reject), look up members (devices, fingerprints, flags), ban or freeze, and see conversions.
+      if (mod) {
+        const okGet = M === 'GET' && (a === 'overview' || a === 'cashouts' || a === 'users' || /^users\/\d+$/.test(a) || a === 'conversions');
+        const okPost = M === 'POST' && ((/^cashouts\/\d+$/.test(a) && ['approve', 'reject'].includes(body.action)) || (/^users\/\d+$/.test(a) && ['ban', 'unban', 'freeze', 'unfreeze'].includes(body.action)));
+        if (!okGet && !okPost) return fail('Only the owner can do that.', 403);
+        if (a === 'overview') {
+          const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).first()).n || 0;
+          return json({ mod: true, users: await q('SELECT COUNT(*) AS n FROM users'), new7: await q('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now() - 7 * DAY), queue: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'requested'"), approvedN: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'approved'") });
+        }
+        if (/^users\/\d+$/.test(a) && M === 'POST') {
+          const t = await db.prepare('SELECT email, is_mod FROM users WHERE id = ?').bind(+a.split('/')[1]).first();
+          if (!t) return fail('Member not found', 404);
+          if (isAdmin(env, t) || t.is_mod || +a.split('/')[1] === u.id) return fail('Moderators can\'t ban or freeze the owner, other moderators or themselves.', 403);
+        }
+      }
       if (a === 'overview' && M === 'GET') {
         const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).first()).n || 0;
         return json({ online: (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').bind(now() - ONLINE_MS).first()).n, 
           users: await q('SELECT COUNT(*) AS n FROM users'),
           new7: await q('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now() - 7 * DAY),
           owed: await q('SELECT COALESCE(SUM(balance),0) AS n FROM users WHERE balance > 0'),
-          queue: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'requested'"),
-          queueSum: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status = 'requested'"),
+          queue: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status IN ('requested','approved')"),
+          approvedN: await q("SELECT COUNT(*) AS n FROM cashouts WHERE status = 'approved'"),
+          queueSum: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status IN ('requested','approved')"),
           paid: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status = 'paid'"),
           earned30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'approved' AND created_at > ?", now() - 30 * DAY),
           walls: await q('SELECT COUNT(*) AS n FROM walls WHERE enabled = 1'),
@@ -1111,12 +1129,14 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'cashouts' && M === 'GET') {
         const st = new URL(request.url).searchParams.get('status') || 'requested';
+        if (mod && !['requested', 'approved', 'rejected'].includes(st)) return fail('Only the owner can see that list.', 403);
         const rows = (await db.prepare("SELECT c.*, u.email, u.name, u.lifetime, u.signup_ip, u.country AS signup_country, u.created_at AS joined, u.banned, u.trusted FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.status = ? ORDER BY c.id " + (st === 'requested' ? 'ASC' : 'DESC') + ' LIMIT 100').bind(st).all()).results || [];
         for (const r of rows) {
           r.linked = await linkedAccounts(db, r.user_id);
           r.age_hours = Math.floor((r.created_at - r.joined) / 36e5);
           const prev = await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'paid'").bind(r.user_id).first();
           r.paid_before = prev.n;
+          if (r.approved_by) { const ab = await db.prepare('SELECT name FROM users WHERE id = ?').bind(r.approved_by).first(); r.approved_name = ab ? ab.name : ''; }
         }
         let pd = null; try { pd = JSON.parse((await db.prepare("SELECT v FROM settings WHERE k = 'pd_last'").first() || {}).v || 'null'); } catch (e) {}
         return json({ rows, detect: { on: !!s.auto_detect, last: pd } });
@@ -1162,8 +1182,14 @@ export async function onRequest({ request, env, params }) {
       }
       if (/^cashouts\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1], note = clip(body.note, 200);
-        const c = await db.prepare("SELECT * FROM cashouts WHERE id = ? AND status = 'requested'").bind(id).first();
+        const c = await db.prepare("SELECT * FROM cashouts WHERE id = ? AND status IN ('requested','approved')").bind(id).first();
         if (!c) return fail('This cash out was already handled.');
+        if (body.action === 'approve') {
+          // Reviewed and cleared; the owner still sends the money and marks it paid.
+          if (c.status === 'approved') return fail('This cash out is already approved.');
+          await db.prepare("UPDATE cashouts SET status = 'approved', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'requested'").bind(u.id, now(), id).run();
+          return json({ ok: true });
+        }
         if (body.action === 'paid') {
           const hash = CRYPTO.includes(c.method) ? (note.match(/\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/) || [])[0] || null : null;
           await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = COALESCE(?, tx_hash), updated_at = ? WHERE id = ?").bind(note, hash, now(), id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
@@ -1182,13 +1208,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at, last_seen FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
-        for (const r of rows) { r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at, last_seen, is_mod FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        for (const r of rows) { r.admin = isAdmin(env, r); r.mod = isMod(env, r); r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
         return json({ rows });
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, is_mod, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -1203,6 +1229,13 @@ export async function onRequest({ request, env, params }) {
       }
       if (/^users\/\d+$/.test(a) && M === 'POST') {
         const id = +a.split('/')[1];
+        if (body.action === 'mod' || body.action === 'unmod') {
+          const t = await db.prepare('SELECT email FROM users WHERE id = ?').bind(id).first();
+          if (!t) return fail('Member not found', 404);
+          if (isAdmin(env, t)) return fail('Owners already have full access.');
+          await db.prepare('UPDATE users SET is_mod = ? WHERE id = ?').bind(body.action === 'mod' ? 1 : 0, id).run();
+          return json({ ok: true });
+        }
         if (body.action === 'ban' || body.action === 'unban') {
           await db.prepare('UPDATE users SET banned = ? WHERE id = ?').bind(body.action === 'ban' ? 1 : 0, id).run();
           if (body.action === 'ban') await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
