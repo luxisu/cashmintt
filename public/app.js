@@ -256,67 +256,18 @@ V.flip=d=>{if(d.fake!=null)FLIP_FAKE=+d.fake;
  `<section><div class="sh4"><div><h2>${LEAFI()}Open flips</h2><p>Join one to take the other color. It flips instantly.</p></div></div><div class="sf flist">${d.open.length?d.open.map(row).join(''):emptyS('coin','No open flips','Create one and wait for someone to join, or flip against the bot.')}</div></section>
  ${d.mine.length?`<section><div class="sh4"><div><h2>${LEAFI()}Your recent flips</h2></div></div><div class="sf flist">${d.mine.map(row).join('')}</div></section>`:''}
  <section><div class="sh4"><div><h2>${LEAFI()}Recent results</h2></div></div><div class="sf flist">${d.recent.length?d.recent.map(row).join(''):emptyS('coin','No flips yet','')}</div></section>`};
-/* Coin toss physics: a thin coin (side view = rod) tossed onto a table, simulated with gravity, bounces
-   and friction. We run the simulation first, then paint the winning color on whichever face ends up on top. */
-function tossSim(wantFlip){
- const r=1,g=9.8,e=.3,mu=.35,m=1,Iz=m*r*r/4,dt=1/600;
- for(let attempt=0;attempt<40;attempt++){
-  let x=0,y=1.2+Math.random()*.3,vx=(Math.random()-.5)*.6,vy=6.2+Math.random()*1.0,th=Math.random()*Math.PI*2,w=(Math.random()<.5?-1:1)*(26+Math.random()*16);
-  const fr=[];let t=0,n=0,first=-1,rest=0,flipAtFirst=null;
-  while(t<6){
-   vy-=g*dt;x+=vx*dt;y+=vy*dt;th+=w*dt;
-   // lowest end of the coin
-   const c=Math.cos(th),sn=Math.sin(th),end=sn>0?-1:1,rx=end*r*c,ry=end*r*sn,low=y+ry;
-   if(low<0){
-    y-=low;const vpx=vx-w*ry,vpy=vy+w*rx;
-    if(vpy<0){
-     if(first<0){first=fr.length;flipAtFirst=Math.cos(th)>0}
-     const j=-(1+e)*vpy/(1/m+rx*rx/Iz);vy+=j/m;w+=rx*j/Iz;
-     let jt=-vpx/(1/m+ry*ry/Iz);jt=Math.max(-mu*j,Math.min(mu*j,jt));vx+=jt/m;w+=-ry*jt/Iz;
-     w*=.85;vx*=.5;
-    }
-   }
-   if(first>=0){vx*=.999;w*=.997}
-   if(n++%5===0)fr.push([x,y,th]);
-   const en=.5*vy*vy+.5*Iz*w*w+g*Math.max(0,y-r*Math.abs(Math.sin(th)));
-   if(first>=0&&en<.5&&y<.06){if(++rest>30)break}else rest=0;
-   t+=dt;
-  }
-  if(first<0||t>=6)continue;
-  const settle=(fr.length-1-first)*dt*5;if(attempt<35&&(settle>2.4||settle<.7))continue;
-  const last=fr[fr.length-1],up=Math.cos(last[2])>0; // true: the "front" face ends on top
-  const isFake=flipAtFirst!==up; // first touched down showing the other face
-  if(wantFlip!==null&&attempt<30&&isFake!==wantFlip)continue;
-  return{fr,first,up,step:dt*5};
- }
- return null;
-}
-const coin3d=(sz,top,bottom)=>{let sl='';for(let k=0;k<10;k++){const z=(-3.6+k*0.8).toFixed(1);sl+=`<i class="fsl" style="transform:translateZ(${z}px)"></i>`}return`<div class="c3" style="--sz:${sz}px">${sl}<div class="c3f">${PEP(top,sz)}<span class="c3s"></span></div><div class="c3b">${PEP(bottom,sz)}<span class="c3s"></span></div></div>`};
-const flipAnim=(f)=>new Promise(res=>{const won=f.won,rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coin3d=(sz)=>{let sl='';for(let k=0;k<12;k++){const z=(-4.4+k*0.8).toFixed(1);sl+=`<i class="fsl" style="transform:translateZ(${z}px)"></i>`}return`<div class="c3" style="--sz:${sz}px">${sl}<div class="c3f">${PEP('red',sz)}<span class="c3s"></span></div><div class="c3b">${PEP('green',sz)}<span class="c3s"></span></div></div>`};
+const flipAnim=(f)=>new Promise(res=>{const won=f.won,red=f.result==='red',rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const L=f.creator||{n:'Player'},R=f.opponent||{n:'Player'},Ls=f.side,Rs=f.side==='red'?'green':'red',winL=f.result===Ls;
  const pl=(w,side,cls)=>`<div class="fpl ${cls}">${w.bot?`<span class="fbot fbig">${I('cpu',26)}</span>`:AVX({uid:w.uid,n:w.n,av:w.av},52)}<b>${esc(w.bot?'Mint Bot':w.n)}</b><span class="fpls">${PEP(side,18)}${side==='red'?'Red':'Green'}</span></div>`;
- const sim=rm?null:tossSim(Math.random()*100<FLIP_FAKE);
- const other=f.result==='red'?'green':'red',frontColor=!sim||sim.up?f.result:other,backColor=frontColor===f.result?other:f.result;
- dlg('Coin toss','',`<div class="ftoss phys${rm?' rm':''}"><div class="fduel">${pl(L,Ls,'l'+(winL?' w':' x'))}<div class="farena2"><div class="fglow" style="--gc:${PEP_C[f.result]}"></div><div class="ftable"><div class="fshadow3"></div><div class="fcoinp">${coin3d(96,frontColor,backColor)}</div></div></div>${pl(R,Rs,'r'+(winL?' x':' w'))}</div><p class="fland">Landed on <b style="color:${PEP_C[f.result]}">${f.result}</b></p><p class="fout ${won?'ok':'bad'}">${won?'+':'−'}$<span class="fnum">0.00</span></p><div class="fconf" aria-hidden="true"></div><button class="btn full fdone" data-act="close" style="visibility:hidden">${won?'Nice':'OK'}</button></div>`);
- const st=$('.ftoss'),h=$('.dlg .dh h2'),coin=$('.fcoinp'),sh=$('.fshadow3'),arena=$('.farena2');OV.querySelector('.dlg').classList.add('fdlg');
- const Sx=10,Sh=26,yaw0=Math.random()*360,yawR=(Math.random()<.5?-1:1)*(40+Math.random()*60);
- const paint=(fx)=>{const[x,y,th]=fx;const deg=th*180/Math.PI,px=Math.max(-40,Math.min(40,-x*Sx));if(coin)coin.style.transform=`translate3d(0,${px.toFixed(1)}px,${(y*Sh).toFixed(1)}px) rotateX(${deg.toFixed(1)}deg)`;if(sh){const k=Math.max(.25,1-y/4);sh.style.transform=`translate3d(0,${px.toFixed(1)}px,0) scale(${k.toFixed(3)})`;sh.style.opacity=(.6*k).toFixed(3)}};
- const finish=()=>{if(!st)return res();st.classList.add('landed');if(h)h.textContent=won?'You won!':'You lost';
+ const fake=!rm&&Math.random()*100<FLIP_FAKE,turns=red?2880:3060,dur=rm?10:fake?6000:5000;
+ dlg('Coin toss','',`<div class="ftoss${rm?' rm':''}${fake?' fake':''}" style="--dur:${dur}ms"><div class="fduel">${pl(L,Ls,'l'+(winL?' w':' x'))}<div class="farena" style="--dur:${dur}ms"><div class="fpulse"></div><div class="fglow" style="--gc:${PEP_C[f.result]}"></div><div class="farc" style="--dur:${dur}ms"><div class="fflip" style="--end:${turns}deg;--dur:${dur}ms">${coin3d(120)}</div></div><div class="fshadow2" style="--dur:${dur}ms"></div></div>${pl(R,Rs,'r'+(winL?' x':' w'))}</div><p class="fland">Landed on <b style="color:${PEP_C[f.result]}">${f.result}</b></p><p class="fout ${won?'ok':'bad'}">${won?'+':'−'}$<span class="fnum">0.00</span></p><div class="fconf" aria-hidden="true"></div><button class="btn full fdone" data-act="close" style="visibility:hidden">${won?'Nice':'OK'}</button></div>`);
+ const st=$('.ftoss'),h=$('.dlg .dh h2');OV.querySelector('.dlg').classList.add('fdlg');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>st&&st.classList.add('go')));
+ setTimeout(()=>{if(!st)return res();st.classList.add('landed');if(h)h.textContent=won?'You won!':'You lost';
   const amt=won?f.amount*2-(f.fee||0):f.amount,num=$('.fnum'),t0=performance.now(),D=rm?1:800;const tick=t=>{const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);if(num)num.textContent=(amt*e/100).toFixed(2);if(k<1)requestAnimationFrame(tick)};requestAnimationFrame(tick);
   if(won&&!rm){const c=$('.fconf');if(c)c.innerHTML=Array.from({length:24},(_,i)=>`<i style="--x:${(Math.random()*2-1)*170}px;--y:${-60-Math.random()*120}px;--r:${Math.random()*720-360}deg;--d:${(Math.random()*.2).toFixed(2)}s;background:${i%2?PEP_C.red:PEP_C.green}"></i>`).join('')}
-  setTimeout(()=>{const b=$('.fdone');if(b)b.style.visibility='';res()},rm?0:500)};
- if(!sim){paint([0,0,0]);finish();return}
- const fr=sim.fr,firstT=sim.first*sim.step,endT=(fr.length-1)*sim.step;
- // playback speed: real time while it flies, then slow motion once it hits the table
- const rate=t=>t<firstT-.12?1:t<firstT?1-(t-(firstT-.12))/.12*.5:.5;
- let simT=0,last=null;paint(fr[0]);
- const loop=now=>{if(!document.body.contains(coin))return res();if(last==null)last=now;const dtR=Math.min(.05,(now-last)/1000);last=now;simT+=dtR*rate(simT);
-  const k=Math.min(fr.length-1,Math.floor(simT/sim.step)),a=fr[k],b=fr[Math.min(fr.length-1,k+1)],u=Math.min(1,(simT-k*sim.step)/sim.step);
-  paint([a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u]);
-  if(arena){if(simT>firstT-.1)arena.classList.add('slow')}
-  if(simT>=endT){const L2=fr[fr.length-1];const flat=Math.round(L2[2]/Math.PI)*Math.PI;paint([L2[0],0,flat]);if(arena)arena.classList.remove('slow');setTimeout(finish,250);return}
-  requestAnimationFrame(loop)};
- requestAnimationFrame(()=>requestAnimationFrame(loop));
+  setTimeout(()=>{const b=$('.fdone');if(b)b.style.visibility='';res()},rm?0:500)},dur+(rm?0:250));
 });
 
 const TROPHY=`<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><path d="M14 8h20v10a10 10 0 0 1-20 0z" fill="#ffcf4a"/><path d="M14 11H8v3a7 7 0 0 0 7 7M34 11h6v3a7 7 0 0 1-7 7" fill="none" stroke="#f0b323" stroke-width="3" stroke-linecap="round"/><path d="M20 27h8l-1 7h-6z" fill="#f0b323"/><rect x="15" y="34" width="18" height="6" rx="2" fill="#c98a12"/><path d="M19 12v6a5 5 0 0 0 3 4.6" fill="none" stroke="#fff6cf" stroke-width="2.4" stroke-linecap="round" opacity=".8"/></svg>`;

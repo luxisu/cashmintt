@@ -2231,19 +2231,3 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 @keyframes fshd4{0%{transform:scale(1);opacity:.55}15%{transform:scale(.35);opacity:.12}26%{transform:scale(.8);opacity:.4}68%{transform:scale(.9);opacity:.5}79%,85%{transform:scale(.97);opacity:.6}89%{transform:scale(.82);opacity:.45}94%,100%{transform:scale(1);opacity:.55}}
 @keyframes fcam4{0%,24%{transform:scale(1)}33%{transform:scale(1.14)}79%{transform:scale(1.26)}85%{transform:scale(1.28)}96%,100%{transform:scale(1)}}
 @keyframes fdimp4{0%,24%{opacity:1;filter:none}33%,88%{opacity:.3;filter:blur(1px)}96%,100%{opacity:1;filter:none}}
-
-/* physics coin toss on a table */
-.farena2{position:relative;width:200px;height:260px;perspective:620px;perspective-origin:50% 20%;transition:transform .6s ease}
-.farena2.slow{transform:scale(1.12)}
-.ftable{position:absolute;left:50%;bottom:30px;width:220px;height:220px;margin-left:-110px;transform-style:preserve-3d;transform:rotateX(58deg);border-radius:50%;background:radial-gradient(circle at 50% 45%,color-mix(in srgb,var(--bg3) 85%,#fff 6%) 0%,var(--bg2) 60%,transparent 72%)}
-.fcoinp{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;transform-style:preserve-3d;will-change:transform}
-.fshadow3{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:50%;background:radial-gradient(circle,rgba(0,0,0,.6) 0%,rgba(0,0,0,.25) 55%,transparent 72%);will-change:transform,opacity}
-.phys .c3 .fsl{background:#cfc9c9}
-.phys .c3 .fsl:nth-child(odd){background:#bdb6b6}
-.phys .c3f{transform:translateZ(4px)}
-.phys .c3b{transform:rotateX(180deg) translateZ(4px)}
-.ftoss.phys .fglow{top:160px}
-.ftoss.phys .fconf{top:170px}
-.ftoss.phys .fduel .fpl{transition:opacity .5s,filter .5s,transform .4s}
-.ftoss.phys:has(.farena2.slow) .fduel .fpl{opacity:.35;filter:blur(1px)}
-@media(max-width:480px){.farena2{width:150px}.ftable{width:180px;height:180px;margin-left:-90px}}
