@@ -70,7 +70,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -717,36 +717,57 @@ async function markPaid(db, c, note, txHash, auto) {
   await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (txHash ? ' Tap to see the transaction.' : note ? ' Reference: ' + note : ''));
   await postPayout(db, c, txHash);
 }
+// Finds the blockchain payment for a cash out. manual = the owner already marked it paid (no sending-address filter).
+async function findPayment(env, db, s, c, price, manual) {
+  const list = await incoming(env, c.method, c.dest, s.sol_rpc_url);
+  const tol = Math.max(1, Math.min(50, s.detect_tol_pct)) / 100;
+  const want = c.amount / 100, sender = manual ? '' : c.method === 'sol' ? s.payout_from_sol : (c.method === 'eth' || c.method === 'usdt') ? String(s.payout_from_eth || '').toLowerCase() : '';
+  let why = list.length ? '' : 'no incoming payment found yet';
+  for (const t of list.sort((a, b) => a.time - b.time)) {
+    if (!t.hash || t.time < c.created_at - 5 * 60e3) { why = why || 'only payments from before the request'; continue; }
+    if (sender && !t.from.includes(sender)) { why = 'a payment came from a different address than your sending address in Settings'; continue; }
+    const got = t.amount * price;
+    if (Math.abs(got - want) / want > tol) { why = 'a payment of about $' + got.toFixed(2) + ' did not match $' + want.toFixed(2) + ' (allowed difference ' + Math.round(tol * 100) + '%)'; continue; }
+    if (await db.prepare('SELECT 1 FROM cashouts WHERE tx_hash = ? AND id != ?').bind(t.hash, c.id).first()) { why = 'that payment was already used for another cash out'; continue; }
+    return { hash: t.hash };
+  }
+  return { why };
+}
+// Cash outs the owner marked paid by hand without a transaction ID: look the payment up, then post to the Discord feed.
+async function fillManualHashes(env, db, s, prices, res) {
+  const rows = (await db.prepare("SELECT * FROM cashouts WHERE status = 'paid' AND tx_hash IS NULL AND method IN ('btc','ltc','eth','usdt','sol') AND auto_paid = 0 AND updated_at > ? ORDER BY updated_at DESC LIMIT 10").bind(now() - DAY).all()).results || [];
+  for (const c of rows) {
+    const price = prices && prices[c.method];
+    let hash = null;
+    if (price) { try { hash = (await findPayment(env, db, s, c, price, true)).hash || null; } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); } }
+    if (hash) {
+      await db.prepare('UPDATE cashouts SET tx_hash = ? WHERE id = ? AND tx_hash IS NULL').bind(hash, c.id).run();
+      res.linked = (res.linked || 0) + 1;
+    }
+    if (c.feed_pending && (hash || now() - c.updated_at > 30 * 60e3)) {
+      await db.prepare('UPDATE cashouts SET feed_pending = 0 WHERE id = ?').bind(c.id).run();
+      await postPayout(db, c, hash);
+    }
+  }
+}
 export async function checkPayouts(env, db) {
   const s = await settings(db), res = { checked: 0, paid: 0, errors: [], notes: [] };
   if (!s.auto_detect) return res;
   const rows = (await db.prepare("SELECT * FROM cashouts WHERE status IN ('requested','approved') AND method IN ('btc','ltc','eth','usdt','sol') AND created_at > ? ORDER BY updated_at, id LIMIT 15").bind(now() - 21 * DAY).all()).results || [];
-  if (rows.length) {
-    let prices = null;
-    try { prices = await cryptoPrices(env); } catch (e) { res.errors.push('prices: ' + e.message); }
-    const tol = Math.max(1, Math.min(50, s.detect_tol_pct)) / 100;
-    for (const c of rows) {
-      res.checked++;
-      const price = prices && prices[c.method];
-      if (!price) { res.errors.push('no ' + c.method.toUpperCase() + ' price'); continue; }
-      await db.prepare('UPDATE cashouts SET updated_at = ? WHERE id = ?').bind(now(), c.id).run(); // rotate so every request gets checked
-      let list;
-      try { list = await incoming(env, c.method, c.dest, s.sol_rpc_url); } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); continue; }
-      const want = c.amount / 100, sender = c.method === 'sol' ? s.payout_from_sol : (c.method === 'eth' || c.method === 'usdt') ? String(s.payout_from_eth || '').toLowerCase() : '';
-      let why = list.length ? '' : 'no incoming payment found yet';
-      for (const t of list.sort((a, b) => a.time - b.time)) {
-        if (!t.hash || t.time < c.created_at - 5 * 60e3) { why = why || 'only payments from before the request'; continue; }
-        if (sender && !t.from.includes(sender)) { why = 'a payment came from a different address than your sending address in Settings'; continue; }
-        const got = t.amount * price;
-        if (Math.abs(got - want) / want > tol) { why = 'a payment of about $' + got.toFixed(2) + ' did not match $' + want.toFixed(2) + ' (allowed difference ' + Math.round(tol * 100) + '%)'; continue; }
-        if (await db.prepare('SELECT 1 FROM cashouts WHERE tx_hash = ?').bind(t.hash).first()) { why = 'that payment was already used for another cash out'; continue; }
-        await markPaid(db, c, 'Blockchain tx ' + t.hash, t.hash, true);
-        res.paid++; why = '';
-        break;
-      }
-      if (why) res.notes.push('#' + c.id + ': ' + why);
-    }
+  const manual = await db.prepare("SELECT 1 FROM cashouts WHERE status = 'paid' AND tx_hash IS NULL AND method IN ('btc','ltc','eth','usdt','sol') AND auto_paid = 0 AND updated_at > ? LIMIT 1").bind(now() - DAY).first();
+  let prices = null;
+  if (rows.length || manual) { try { prices = await cryptoPrices(env); } catch (e) { res.errors.push('prices: ' + e.message); } }
+  for (const c of rows) {
+    res.checked++;
+    const price = prices && prices[c.method];
+    if (!price) { res.errors.push('no ' + c.method.toUpperCase() + ' price'); continue; }
+    await db.prepare('UPDATE cashouts SET updated_at = ? WHERE id = ?').bind(now(), c.id).run(); // rotate so every request gets checked
+    let f;
+    try { f = await findPayment(env, db, s, c, price, false); } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); continue; }
+    if (f.hash) { await markPaid(db, c, 'Blockchain tx ' + f.hash, f.hash, true); res.paid++; }
+    else if (f.why) res.notes.push('#' + c.id + ': ' + f.why);
   }
+  if (manual) await fillManualHashes(env, db, s, prices, res);
   await db.prepare("INSERT INTO settings(k, v) VALUES('pd_last', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify({ at: now(), ...res, errors: res.errors.slice(0, 5), notes: res.notes.slice(0, 5) })).run();
   return res;
 }
@@ -1264,7 +1285,16 @@ export async function onRequest({ request, env, params }) {
           await db.batch([db.prepare("UPDATE cashouts SET status = 'forfeited', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved', label = label || ' (forfeited)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else return fail('Unknown action');
         const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
-        if (body.action === 'paid') { const h2 = (await db.prepare('SELECT tx_hash FROM cashouts WHERE id = ?').bind(id).first() || {}).tx_hash; await postPayout(db, c, h2); }
+        if (body.action === 'paid') {
+          let h2 = (await db.prepare('SELECT tx_hash FROM cashouts WHERE id = ?').bind(id).first() || {}).tx_hash;
+          if (!h2 && CRYPTO.includes(c.method) && s.auto_detect) {
+            // No transaction ID pasted: look it up on the blockchain (owner already confirmed it was sent).
+            try { const pr = await cryptoPrices(env); if (pr[c.method]) h2 = (await findPayment(env, db, s, { ...c, status: 'paid' }, pr[c.method], true)).hash || null; } catch (e) {}
+            if (h2) await db.prepare('UPDATE cashouts SET tx_hash = ? WHERE id = ? AND tx_hash IS NULL').bind(h2, id).run();
+          }
+          if (h2 || !CRYPTO.includes(c.method) || !s.auto_detect) await postPayout(db, c, h2);
+          else await db.prepare('UPDATE cashouts SET feed_pending = 1 WHERE id = ?').bind(id).run(); // posted once the payment shows up (or after 30 min)
+        }
         if (body.action === 'paid') await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (CRYPTO.includes(c.method) && /\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/.test(note) ? ' Tap to see the transaction.' : note ? ' Reference: ' + note : ''));
         else if (body.action === 'reject') await notify(db, c.user_id, 'cashout_rejected', 'Cash out rejected', usd(c.amount) + ' was returned to your balance.' + (note ? ' Reason: ' + note : ''));
         else await notify(db, c.user_id, 'cashout_forfeited', 'Cash out forfeited', 'Your ' + usd(c.amount) + ' cash out was forfeited. Reason: ' + note);
