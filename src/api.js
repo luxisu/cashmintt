@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '' };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -622,7 +622,7 @@ function chainHosts(env) {
     : { btc: 'https://mempool.space', ltc: 'https://litecoinspace.org', blockscout: 'https://eth.blockscout.com', sol: 'https://api.mainnet-beta.solana.com', price: 'https://api.coingecko.com' };
 }
 // Incoming payments to an address: [{ hash, from: [addresses], amount (coin units), time (ms) }]
-async function incoming(env, method, addr) {
+async function incoming(env, method, addr, solRpc) {
   const H = chainHosts(env);
   if (method === 'btc' || method === 'ltc') {
     const txs = await getJSON(H[method] + '/api/address/' + addr + '/txs');
@@ -637,7 +637,21 @@ async function incoming(env, method, addr) {
     return (j.items || []).filter((t) => t.to && String(t.to.hash).toLowerCase() === addr.toLowerCase()).map((t) => ({ hash: t.transaction_hash || t.tx_hash, from: [String(t.from && t.from.hash || '').toLowerCase()], amount: Number(t.total && t.total.value || 0) / 10 ** Number(t.total && t.total.decimals || 6), time: Date.parse(t.timestamp) || now() }));
   }
   if (method === 'sol') {
-    const rpc = (m, params) => getJSON(H.sol, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params }) });
+    // Public Solana RPCs often refuse or rate-limit cloud servers, so try several (your own RPC from Admin first).
+    const hosts = env.CHAIN_API_BASE ? [H.sol] : [...new Set([solRpc, 'https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com', 'https://solana.drpc.org'].filter(Boolean))];
+    let good = null;
+    const rpc = async (m, params) => {
+      const order = good ? [good, ...hosts.filter((x) => x !== good)] : hosts;
+      let last = null;
+      for (const h of order) {
+        try {
+          const j = await getJSON(h, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params }) });
+          if (j && j.error) throw new Error(new URL(h).host + ': ' + String(j.error.message || 'RPC error').slice(0, 80));
+          good = h; return j;
+        } catch (e) { last = e; }
+      }
+      throw last || new Error('Solana RPC unreachable');
+    };
     const sigs = ((await rpc('getSignaturesForAddress', [addr, { limit: 5 }])).result || []).filter((x) => !x.err);
     const out = [];
     for (const sg of sigs) {
@@ -654,8 +668,25 @@ async function incoming(env, method, addr) {
   return [];
 }
 async function cryptoPrices(env) {
-  const j = await getJSON(chainHosts(env).price + '/api/v3/simple/price?ids=bitcoin,litecoin,ethereum,solana&vs_currencies=usd');
-  return { btc: j.bitcoin && j.bitcoin.usd, ltc: j.litecoin && j.litecoin.usd, eth: j.ethereum && j.ethereum.usd, sol: j.solana && j.solana.usd, usdt: 1 };
+  const out = { usdt: 1 }, errs = [];
+  try {
+    const j = await getJSON(chainHosts(env).price + '/api/v3/simple/price?ids=bitcoin,litecoin,ethereum,solana&vs_currencies=usd');
+    Object.assign(out, { btc: j.bitcoin && j.bitcoin.usd, ltc: j.litecoin && j.litecoin.usd, eth: j.ethereum && j.ethereum.usd, sol: j.solana && j.solana.usd });
+  } catch (e) { errs.push(e.message); }
+  if (env.CHAIN_API_BASE) { if (!out.sol && errs.length) throw new Error(errs[0]); return out; }
+  // Backups when CoinGecko refuses the request.
+  if (!out.btc || !out.ltc || !out.eth || !out.sol) {
+    try {
+      const j = await getJSON('https://min-api.cryptocompare.com/data/pricemulti?fsyms=BTC,LTC,ETH,SOL&tsyms=USD');
+      for (const [k, sym] of [['btc', 'BTC'], ['ltc', 'LTC'], ['eth', 'ETH'], ['sol', 'SOL']]) if (!out[k] && j[sym] && j[sym].USD) out[k] = j[sym].USD;
+    } catch (e) { errs.push(e.message); }
+  }
+  for (const [k, sym] of [['btc', 'BTC'], ['ltc', 'LTC'], ['eth', 'ETH'], ['sol', 'SOL']]) {
+    if (out[k]) continue;
+    try { const j = await getJSON('https://api.coinbase.com/v2/prices/' + sym + '-USD/spot'); const v = Number(j && j.data && j.data.amount); if (v > 0) out[k] = v; } catch (e) { errs.push(e.message); }
+  }
+  if (!out.btc && !out.eth && !out.sol) throw new Error('prices unavailable: ' + errs.slice(0, 2).join('; '));
+  return out;
 }
 async function markPaid(db, c, note, txHash, auto) {
   await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = ?, auto_paid = ?, updated_at = ? WHERE id = ? AND status IN ('requested','approved')").bind(note, txHash || null, auto ? 1 : 0, now(), c.id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + c.id)]);
@@ -663,7 +694,7 @@ async function markPaid(db, c, note, txHash, auto) {
   await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
 }
 export async function checkPayouts(env, db) {
-  const s = await settings(db), res = { checked: 0, paid: 0, errors: [] };
+  const s = await settings(db), res = { checked: 0, paid: 0, errors: [], notes: [] };
   if (!s.auto_detect) return res;
   const rows = (await db.prepare("SELECT * FROM cashouts WHERE status IN ('requested','approved') AND method IN ('btc','ltc','eth','usdt','sol') AND created_at > ? ORDER BY updated_at, id LIMIT 15").bind(now() - 21 * DAY).all()).results || [];
   if (rows.length) {
@@ -673,24 +704,26 @@ export async function checkPayouts(env, db) {
     for (const c of rows) {
       res.checked++;
       const price = prices && prices[c.method];
-      if (!price) continue;
+      if (!price) { res.errors.push('no ' + c.method.toUpperCase() + ' price'); continue; }
       await db.prepare('UPDATE cashouts SET updated_at = ? WHERE id = ?').bind(now(), c.id).run(); // rotate so every request gets checked
       let list;
-      try { list = await incoming(env, c.method, c.dest); } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); continue; }
+      try { list = await incoming(env, c.method, c.dest, s.sol_rpc_url); } catch (e) { res.errors.push(c.method + ' #' + c.id + ': ' + e.message); continue; }
       const want = c.amount / 100, sender = c.method === 'sol' ? s.payout_from_sol : (c.method === 'eth' || c.method === 'usdt') ? String(s.payout_from_eth || '').toLowerCase() : '';
+      let why = list.length ? '' : 'no incoming payment found yet';
       for (const t of list.sort((a, b) => a.time - b.time)) {
-        if (!t.hash || t.time < c.created_at - 5 * 60e3) continue;
-        if (sender && !t.from.includes(sender)) continue;
+        if (!t.hash || t.time < c.created_at - 5 * 60e3) { why = why || 'only payments from before the request'; continue; }
+        if (sender && !t.from.includes(sender)) { why = 'a payment came from a different address than your sending address in Settings'; continue; }
         const got = t.amount * price;
-        if (Math.abs(got - want) / want > tol) continue;
-        if (await db.prepare('SELECT 1 FROM cashouts WHERE tx_hash = ?').bind(t.hash).first()) continue;
+        if (Math.abs(got - want) / want > tol) { why = 'a payment of about $' + got.toFixed(2) + ' did not match $' + want.toFixed(2) + ' (allowed difference ' + Math.round(tol * 100) + '%)'; continue; }
+        if (await db.prepare('SELECT 1 FROM cashouts WHERE tx_hash = ?').bind(t.hash).first()) { why = 'that payment was already used for another cash out'; continue; }
         await markPaid(db, c, 'Blockchain tx ' + t.hash, t.hash, true);
-        res.paid++;
+        res.paid++; why = '';
         break;
       }
+      if (why) res.notes.push('#' + c.id + ': ' + why);
     }
   }
-  await db.prepare("INSERT INTO settings(k, v) VALUES('pd_last', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify({ at: now(), ...res, errors: res.errors.slice(0, 5) })).run();
+  await db.prepare("INSERT INTO settings(k, v) VALUES('pd_last', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify({ at: now(), ...res, errors: res.errors.slice(0, 5), notes: res.notes.slice(0, 5) })).run();
   return res;
 }
 export async function scheduled(env) {
@@ -1338,6 +1371,7 @@ export async function onRequest({ request, env, params }) {
           if (k === 'methods') v = [].concat(v).map(String).filter((x) => METHODS[x]).join(',');
           else if (k === 'ann_v') v = now();
           else if (k === 'payout_from_eth') { v = String(v || '').trim(); if (v && !/^0x[a-fA-F0-9]{40}$/.test(v)) return fail('Your Ethereum sending address should start with 0x and be 42 characters.'); }
+          else if (k === 'sol_rpc_url') { v = String(v || '').trim(); if (v && !/^https:\/\/[^\s<>"']{5,300}$/.test(v)) return fail('The Solana RPC link must start with https://.'); }
           else if (k === 'payout_from_sol') { v = String(v || '').trim(); if (v && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) return fail('That is not a valid Solana address.'); }
           else if (k === 'ann_title') v = clip(String(v || '').trim(), 80);
           else if (k === 'ann_text') v = clip(String(v || '').trim(), 240);
