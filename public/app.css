@@ -2231,3 +2231,11 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 @keyframes fshd4{0%{transform:scale(1);opacity:.55}15%{transform:scale(.35);opacity:.12}26%{transform:scale(.8);opacity:.4}68%{transform:scale(.9);opacity:.5}79%,85%{transform:scale(.97);opacity:.6}89%{transform:scale(.82);opacity:.45}94%,100%{transform:scale(1);opacity:.55}}
 @keyframes fcam4{0%,24%{transform:scale(1)}33%{transform:scale(1.14)}79%{transform:scale(1.26)}85%{transform:scale(1.28)}96%,100%{transform:scale(1)}}
 @keyframes fdimp4{0%,24%{opacity:1;filter:none}33%,88%{opacity:.3;filter:blur(1px)}96%,100%{opacity:1;filter:none}}
+
+/* pump fake v2 (realistic): the spin keeps going the same way but nearly stops on the other color, creeps, then tips over */
+.ftoss.go.fake .fflip{animation-name:fflip5}
+.ftoss.go.fake .farc{animation-name:farc5}
+.ftoss.go.fake .fshadow2{animation-name:fshd5}
+@keyframes fflip5{0%{transform:rotateX(0)}15%{transform:rotateX(calc(var(--end)*.5))}26%{transform:rotateX(calc(var(--end)*.76));animation-timing-function:cubic-bezier(.12,.6,.22,1)}66%{transform:rotateX(calc(var(--end) - 212deg)) rotateY(2deg);animation-timing-function:cubic-bezier(.25,.6,.4,1)}78%{transform:rotateX(calc(var(--end) - 186deg)) rotateY(-2deg);animation-timing-function:linear}84%{transform:rotateX(calc(var(--end) - 176deg)) rotateY(1deg);animation-timing-function:cubic-bezier(.55,0,.85,.45)}93%{transform:rotateX(calc(var(--end) + 7deg)) rotateY(-2deg)}97%{transform:rotateX(calc(var(--end) - 3deg))}100%{transform:rotateX(var(--end)) rotateY(0)}}
+@keyframes farc5{0%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.65,.35,1)}15%{transform:translateY(-165px) translateZ(70px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}26%{transform:translateY(-46px) translateZ(20px);animation-timing-function:cubic-bezier(.3,0,.7,1)}66%{transform:translateY(-16px) translateZ(6px)}84%{transform:translateY(-9px) translateZ(3px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}93%{transform:translateY(0)}97%{transform:translateY(-5px)}100%{transform:translateY(0)}}
+@keyframes fshd5{0%{transform:scale(1);opacity:.55}15%{transform:scale(.35);opacity:.12}26%{transform:scale(.8);opacity:.4}66%{transform:scale(.9);opacity:.5}84%{transform:scale(.95);opacity:.56}93%,100%{transform:scale(1);opacity:.6}}
