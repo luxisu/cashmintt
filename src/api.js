@@ -706,7 +706,7 @@ async function postPayout(db, c, txHash, test) {
     const content = (test ? '(test) ' : '') + '💵 Cashmint paid ' + flag + masked.replace(/[*_`~|>\\]/g, (m) => (m === '*' ? '\\*' : '')) + ' ' + usd(c.amount) + ' via ' + (link ? '[' + mn + '](<' + link + '>)' : mn) + '.';
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
     try {
-      const r = await fetch(s.payout_webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'Cashmint Payouts', content, allowed_mentions: { parse: [] } }), signal: ctl.signal });
+      const r = await fetch(s.payout_webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'CashMint', avatar_url: 'https://cashmint.me/discord-avatar.png', content, allowed_mentions: { parse: [] } }), signal: ctl.signal });
       return r.ok ? { ok: true } : { ok: false, error: 'Discord said HTTP ' + r.status };
     } finally { clearTimeout(t); }
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; }
