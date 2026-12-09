@@ -2219,3 +2219,15 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 @keyframes fdimp3{0%,24%{opacity:1;filter:none}33%,74%{opacity:.35;filter:blur(1px)}80%{opacity:.75;filter:none}86%{opacity:.35;filter:blur(1px)}96%,100%{opacity:1;filter:none}}
 .ftoss.go.fake .fpulse{animation-name:fbeat3}
 @keyframes fbeat3{0%,30%{opacity:0;transform:scale(.7)}38%{opacity:.6;transform:scale(1)}46%{opacity:0;transform:scale(1.35)}48%{opacity:0;transform:scale(.7)}56%{opacity:.6;transform:scale(1)}64%{opacity:0;transform:scale(1.35)}100%{opacity:0}}
+
+/* pump fake: leans toward the wrong color like it's about to land, hesitates, then swings back the other way */
+.ftoss.go.fake .farc{animation-name:farc4}
+.ftoss.go.fake .fflip{animation-name:fflip4}
+.ftoss.go.fake .fshadow2{animation-name:fshd4}
+.ftoss.go.fake .farena{animation-name:fcam4}
+.ftoss.go.fake .fduel .fpl{animation-name:fdimp4}
+@keyframes fflip4{0%{transform:rotateX(0)}15%{transform:rotateX(calc(var(--end)*.5))}26%{transform:rotateX(calc(var(--end)*.76));animation-timing-function:cubic-bezier(.15,.55,.25,1)}68%{transform:rotateX(calc(var(--end) - 112deg)) rotateY(2deg);animation-timing-function:cubic-bezier(.2,.7,.3,1)}79%{transform:rotateX(calc(var(--end) - 162deg)) rotateY(-3deg)}82%{transform:rotateX(calc(var(--end) - 156deg)) rotateY(2deg)}85%{transform:rotateX(calc(var(--end) - 160deg)) rotateY(0);animation-timing-function:cubic-bezier(.55,0,.4,1)}94%{transform:rotateX(calc(var(--end) + 7deg)) rotateY(3deg)}97.5%{transform:rotateX(calc(var(--end) - 3deg))}100%{transform:rotateX(var(--end)) rotateY(0)}}
+@keyframes farc4{0%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.65,.35,1)}15%{transform:translateY(-165px) translateZ(70px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}26%{transform:translateY(-46px) translateZ(20px);animation-timing-function:cubic-bezier(.3,0,.7,1)}68%{transform:translateY(-16px) translateZ(6px)}79%{transform:translateY(-6px) translateZ(2px)}85%{transform:translateY(-6px);animation-timing-function:cubic-bezier(.3,.6,.5,1)}89%{transform:translateY(-20px) translateZ(8px);animation-timing-function:cubic-bezier(.6,0,.9,.6)}94%{transform:translateY(0)}97.5%{transform:translateY(-5px)}100%{transform:translateY(0)}}
+@keyframes fshd4{0%{transform:scale(1);opacity:.55}15%{transform:scale(.35);opacity:.12}26%{transform:scale(.8);opacity:.4}68%{transform:scale(.9);opacity:.5}79%,85%{transform:scale(.97);opacity:.6}89%{transform:scale(.82);opacity:.45}94%,100%{transform:scale(1);opacity:.55}}
+@keyframes fcam4{0%,24%{transform:scale(1)}33%{transform:scale(1.14)}79%{transform:scale(1.26)}85%{transform:scale(1.28)}96%,100%{transform:scale(1)}}
+@keyframes fdimp4{0%,24%{opacity:1;filter:none}33%,88%{opacity:.3;filter:blur(1px)}96%,100%{opacity:1;filter:none}}
