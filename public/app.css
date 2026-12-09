@@ -2055,3 +2055,11 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .lst .s{overflow-wrap:anywhere}
 .nav .arw:disabled{opacity:.35;cursor:default;pointer-events:none}
 .nav .arw:not(:disabled){opacity:1}
+
+/* invite-only */
+.invonly{display:inline-flex;align-items:center;gap:8px;margin:14px 0 0;padding:8px 14px;border-radius:99px;background:var(--bg2);border:1px solid var(--line);color:var(--mut);font-size:13.5px;font-weight:600}
+.invonly svg{color:var(--em);flex:none}
+.invleft{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;margin-bottom:18px;border-color:var(--em)}
+.invleft>svg{color:var(--em);flex:none;margin-top:2px}
+.invleft b{font-size:16px}
+.invleft p{margin:3px 0 0;color:var(--mut);font-size:13.5px}

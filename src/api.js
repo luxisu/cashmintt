@@ -9,6 +9,7 @@
 // Money is stored as whole cents (integers) everywhere.
 
 const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, note TEXT, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass TEXT NOT NULL, salt TEXT NOT NULL, ref_code TEXT UNIQUE NOT NULL, referred_by INTEGER, balance INTEGER NOT NULL DEFAULT 0, lifetime INTEGER NOT NULL DEFAULT 0, ref_earned INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, signup_ip TEXT, last_ip TEXT, country TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tx(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL, ext_id TEXT NOT NULL, label TEXT, created_at INTEGER NOT NULL, release_at INTEGER NOT NULL DEFAULT 0, UNIQUE(source, ext_id))`,
@@ -50,7 +51,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0, invite_only: 1, member_invites: 3 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -70,7 +71,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -412,6 +413,37 @@ async function reviewUser(env, db, s, userId, when) {
   }
 }
 
+// Invite-only sign-up: an invite code you created in Admin, or a member's referral code while they have invites left.
+async function inviteFor(env, db, s, code, email) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 20);
+  if (!s.invite_only || isAdmin(env, { email })) {
+    if (!code) return { ok: true };
+    const r = await referrerByCode(db, code);
+    if (r) return { ok: true, referrerId: r.id };
+    if (s.invite_only) return { ok: true };
+    return { ok: false, error: 'That referral code does not exist.' };
+  }
+  if (!code) return { ok: false, error: 'Cashmint is invite-only right now. Ask a member for their invite link or code.' };
+  const inv = await db.prepare('SELECT * FROM invites WHERE code = ?').bind(code).first();
+  if (inv) {
+    if (!inv.active) return { ok: false, error: 'That invite code is no longer active.' };
+    if (inv.uses >= inv.max_uses) return { ok: false, error: 'That invite code has been used up.' };
+    return { ok: true, invite: code };
+  }
+  const r = await referrerByCode(db, code);
+  if (!r) return { ok: false, error: 'That invite code does not exist.' };
+  const m = await db.prepare('SELECT email, banned, is_mod FROM users WHERE id = ?').bind(r.id).first();
+  if (!m || m.banned) return { ok: false, error: 'That invite code is no longer active.' };
+  if (!isAdmin(env, m)) {
+    const used = (await db.prepare("SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND via_invite = 'member'").bind(r.id).first()).n;
+    if (used >= s.member_invites) return { ok: false, error: 'This member has used all their invites. Ask someone else for one.' };
+  }
+  return { ok: true, referrerId: r.id, member: true };
+}
+async function useInvite(db, userId, inv) {
+  if (inv.invite) { await db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').bind(inv.invite).run(); await db.prepare('UPDATE users SET via_invite = ? WHERE id = ?').bind('code:' + inv.invite, userId).run(); }
+  else if (inv.member) await db.prepare("UPDATE users SET via_invite = 'member' WHERE id = ?").bind(userId).run();
+}
 async function createUser(db, s, { name, email, pass, salt, referrerId, ip, country, googleSub }) {
   let code = '';
   for (let i = 0; i < 6; i++) { code = (name.replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase() || 'MINT') + Math.floor(100 + Math.random() * 900); if (!(await referrerByCode(db, code))) break; code = ''; }
@@ -468,7 +500,7 @@ function b64urlJSON(part) { const b = part.replace(/-/g, '+').replace(/_/g, '/')
 async function googleStart(env, req) {
   const url = new URL(req.url);
   if (!googleOn(env)) return redirectTo('/?auth_error=' + encodeURIComponent('Google sign-in is not set up yet.') + '#login');
-  const state = rand(16), ref = clip(url.searchParams.get('ref'), 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const state = rand(16), ref = clip(url.searchParams.get('ref'), 20).toUpperCase().replace(/[^A-Z0-9_]/g, '');
   const q = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: url.origin + '/api/auth/google/callback', response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' });
   return redirectTo('https://accounts.google.com/o/oauth2/v2/auth?' + q, [oauthCookie(state + '.' + ref, 600)]);
 }
@@ -497,9 +529,12 @@ async function googleCallback(env, db, req, ip, country) {
   if (!u) {
     if (!isAdmin(env, { email }) && (await signupLimited(db, s, ip))) return bad('An account was already created from this network recently. Only one account per person is allowed. If someone in your home already uses Cashmint, contact support.');
     if (s.one_per_device && !isAdmin(env, { email }) && (await deviceTaken(env, db, deviceOf(req)))) return bad(DEVICE_MSG);
-    const referrer = ref ? await referrerByCode(db, ref) : null;
+    const inv = await inviteFor(env, db, s, ref, email);
+    if (!inv.ok) return bad(inv.error);
+    const referrer = inv.referrerId ? { id: inv.referrerId } : null;
     const name = clip(c.name || c.given_name || email.split('@')[0], 60);
     const id = await createUser(db, s, { name: name.length >= 2 ? name : 'Member', email, pass: '', salt: rand(16), referrerId: referrer && referrer.id, ip, country, googleSub: sub });
+    await useInvite(db, id, inv);
     u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
   }
   if (u.banned) return bad('This account has been suspended. Contact support.');
@@ -824,7 +859,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', discord_task: discordOn(env, s) ? s.discord_reward_cents : 0, boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), invite_only: !!s.invite_only, member_invites: s.member_invites, discord: s.discord_url || '', discord_task: discordOn(env, s) ? s.discord_reward_cents : 0, boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -875,10 +910,11 @@ export async function onRequest({ request, env, params }) {
       if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail('An account with this email already exists. Log in instead.');
       if (!isAdmin(env, { email }) && (await signupLimited(db, s, ip))) return fail('An account was already created from this network recently. Only one account per person is allowed. If someone in your home already uses Cashmint, contact support.', 429);
       if (s.one_per_device && !isAdmin(env, { email }) && (await deviceTaken(env, db, deviceOf(request)))) return fail(DEVICE_MSG, 409);
-      let referrer = null;
-      if (ref) { referrer = await referrerByCode(db, ref); if (!referrer) return fail('That referral code does not exist.'); }
+      const inv = await inviteFor(env, db, s, ref, email);
+      if (!inv.ok) return fail(inv.error, 403);
       const salt = rand(16), pass = await hashPw(pw, salt);
-      const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: referrer && referrer.id, ip, country }) };
+      const u = { id: await createUser(db, s, { name, email, pass, salt, referrerId: inv.referrerId || null, ip, country }) };
+      await useInvite(db, u.id, inv);
       await recordLogin(db, request, u.id, ip, country, 'signup');
       await linkCheck(env, db, u.id);
       const t = await newSession(db, u.id);
@@ -1071,7 +1107,7 @@ export async function onRequest({ request, env, params }) {
       if (code === u.ref_code) return json({ ok: true, code });
       if (RESERVED.has(code.toLowerCase()) && !isAdmin(env, u)) return fail('That code is reserved. Pick another.');
       const owner = await referrerByCode(db, code);
-      if (owner && owner.id !== u.id) return fail('That code is taken. Try another.');
+      if ((owner && owner.id !== u.id) || (await db.prepare('SELECT 1 FROM invites WHERE code = ?').bind(code).first())) return fail('That code is taken. Try another.');
       const changes = (await db.prepare('SELECT COUNT(*) AS n FROM ref_aliases WHERE user_id = ? AND created_at > ?').bind(u.id, now() - 30 * DAY).first()).n;
       if (changes >= 3 && !isAdmin(env, u)) return fail('You can change your code 3 times a month. Try again later.');
       await db.batch([
@@ -1126,7 +1162,8 @@ export async function onRequest({ request, env, params }) {
     if (path === '/referrals' && M === 'GET') {
       const list = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, u.created_at, COALESCE((SELECT SUM(r.amount) FROM tx r JOIN tx o ON r.ext_id = 'tx:' || o.id WHERE r.source = 'ref' AND r.status = 'approved' AND o.user_id = u.id), 0) AS earned FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC LIMIT 100").bind(u.id).all()).results || [];
       const vol = await refVolume(db, u.id);
-      return json({ code: u.ref_code, earned: u.ref_earned, pct: refPctFor(s, vol), volume: vol, tiers: refTiers(s), list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
+      const invUsed = (await db.prepare("SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND via_invite = 'member'").bind(u.id).first()).n;
+      return json({ invite_only: !!s.invite_only, invites_total: isAdmin(env, u) ? null : s.member_invites, invites_used: invUsed, code: u.ref_code, earned: u.ref_earned, pct: refPctFor(s, vol), volume: vol, tiers: refTiers(s), list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
     }
     if (path === '/leaderboard' && M === 'GET') {
       const d0 = new Date(), monthStart = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1), monthEnd = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, 1);
@@ -1272,6 +1309,25 @@ export async function onRequest({ request, env, params }) {
         }
         const today = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').bind(now() - DAY).first()).n;
         return json({ rows, today, window_min: ONLINE_MS / 6e4 });
+      }
+      if (a === 'invites' && M === 'GET') {
+        const rows = (await db.prepare('SELECT * FROM invites ORDER BY created_at DESC LIMIT 100').all()).results || [];
+        return json({ rows });
+      }
+      if (a === 'invites' && M === 'POST') {
+        let code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!code) code = 'MINT' + rand(3).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        if (code.length < 4 || code.length > 20) return fail('Use 4 to 20 letters or numbers for the code.');
+        const max = Math.round(Number(body.max_uses) || 1);
+        if (max < 1 || max > 10000) return fail('Uses must be between 1 and 10,000.');
+        if (await referrerByCode(db, code) || await db.prepare('SELECT 1 FROM invites WHERE code = ?').bind(code).first()) return fail('That code is already taken.');
+        await db.prepare('INSERT INTO invites(code, max_uses, note, created_at) VALUES(?,?,?,?)').bind(code, max, clip(body.note, 60), now()).run();
+        return json({ ok: true, code });
+      }
+      if (/^invites\/[A-Z0-9]+\/(on|off)$/.test(a) && M === 'POST') {
+        const [, code, st] = a.split('/');
+        await db.prepare('UPDATE invites SET active = ? WHERE code = ?').bind(st === 'on' ? 1 : 0, code).run();
+        return json({ ok: true });
       }
       if (a === 'webhook-test' && M === 'POST') {
         const r = body.which === 'offers' ? await postOffer(db, u.id, 520, 'Torox', 'Monopoly Go', true) : await postPayout(db, { user_id: u.id, amount: 500, method: 'sol' }, '', true);
