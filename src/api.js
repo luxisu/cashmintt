@@ -1131,7 +1131,7 @@ export async function onRequest({ request, env, params }) {
     if (path === '/leaderboard' && M === 'GET') {
       const d0 = new Date(), monthStart = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1), monthEnd = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, 1);
       const all = new URL(request.url).searchParams.get('range') === 'all', since = all ? 0 : monthStart;
-      const rows = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
+      const rows = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status IN ('approved','pending') AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
       return json({ ends: all ? 0 : monthEnd, prizes: all ? [] : [s.lb_prize_1, s.lb_prize_2, s.lb_prize_3], rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
     }
     if (path === '/cashout' && M === 'POST') {
