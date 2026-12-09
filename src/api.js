@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -272,12 +272,25 @@ async function credit(db, s, { userId, kind, amount, source, extId, label, hold 
   await notifyCredit(db, { id: row.id, user_id: userId, kind, amount, status, label, release_at: hold > 0 ? now() + hold : 0 });
   return { dup: false, id: row.id, status };
 }
+// Referral tiers: the share grows with how much the member's referrals have earned from offers in total.
+function refTiers(s) {
+  const t = [{ at: 0, pct: +s.ref_pct1 || 0 }];
+  if (+s.ref_at2 > 0) t.push({ at: +s.ref_at2, pct: +s.ref_pct2 || 0 });
+  if (+s.ref_at3 > 0) t.push({ at: +s.ref_at3, pct: +s.ref_pct3 || 0 });
+  return t.sort((a, b) => a.at - b.at);
+}
+function refPctFor(s, volume) { let p = 0; for (const t of refTiers(s)) if (volume >= t.at) p = t.pct; return p; }
+async function refVolume(db, referrerId) {
+  const r = await db.prepare("SELECT COALESCE(SUM(o.amount),0) AS v FROM tx o JOIN users f ON f.id = o.user_id WHERE f.referred_by = ? AND o.kind = 'offer' AND o.status = 'approved' AND o.amount > 0").bind(referrerId).first();
+  return (r && r.v) || 0;
+}
 async function applyApproved(db, s, t) {
   await db.prepare('UPDATE users SET balance = balance + ?, lifetime = lifetime + ? WHERE id = ?').bind(t.amount, t.amount > 0 && t.kind !== 'adjust' ? t.amount : 0, t.user_id).run();
-  if (t.kind === 'offer' && t.amount > 0 && s.ref_pct > 0) {
+  if (t.kind === 'offer' && t.amount > 0) {
     const u = await db.prepare('SELECT name, referred_by FROM users WHERE id = ?').bind(t.user_id).first();
     if (u && u.referred_by) {
-      const c = Math.floor((t.amount * s.ref_pct) / 100);
+      const vol = Math.max(0, (await refVolume(db, u.referred_by)) - t.amount);
+      const c = Math.floor((t.amount * refPctFor(s, vol)) / 100);
       if (c > 0) {
         const r = await credit(db, s, { userId: u.referred_by, kind: 'referral', amount: c, source: 'ref', extId: 'tx:' + t.id, label: 'Referral: ' + shortName(u.name) });
         if (r.id) await db.prepare('UPDATE users SET ref_earned = ref_earned + ? WHERE id = ?').bind(c, u.referred_by).run();
@@ -674,7 +687,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: s.ref_pct, daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -975,7 +988,8 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/referrals' && M === 'GET') {
       const list = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, u.created_at, COALESCE((SELECT SUM(r.amount) FROM tx r JOIN tx o ON r.ext_id = 'tx:' || o.id WHERE r.source = 'ref' AND r.status = 'approved' AND o.user_id = u.id), 0) AS earned FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC LIMIT 100").bind(u.id).all()).results || [];
-      return json({ code: u.ref_code, earned: u.ref_earned, pct: s.ref_pct, list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
+      const vol = await refVolume(db, u.id);
+      return json({ code: u.ref_code, earned: u.ref_earned, pct: refPctFor(s, vol), volume: vol, tiers: refTiers(s), list: list.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), at: r.created_at, earned: r.earned })) });
     }
     if (path === '/leaderboard' && M === 'GET') {
       const d0 = new Date(), monthStart = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1), monthEnd = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, 1);
@@ -1255,7 +1269,7 @@ export async function onRequest({ request, env, params }) {
           else if (k === 'ann_style') { v = String(v); if (!['mint', 'blue', 'gold', 'red', 'purple'].includes(v)) v = 'mint'; }
           else if (k === 'ann_link') { v = String(v || '').trim(); if (v && !/^(https:\/\/[^\s<>"']{3,300}|#[a-z0-9-]{1,40})$/i.test(v)) return fail('The announcement link must start with https:// or be a page like #offers.'); }
           else if (k === 'discord_url') { v = String(v || '').trim(); if (v && !/^https:\/\/(discord\.gg|(www\.)?discord\.com\/invite)\/[A-Za-z0-9-]{2,40}\/?$/.test(v)) return fail('Use a Discord invite link like https://discord.gg/abc123.'); }
-          else { v = Math.round(Number(v)); if (!Number.isFinite(v) || v < 0 || v > 1e7) return fail('Check the value for ' + k.replace(/_/g, ' ') + '.'); if (k === 'ref_pct' && v > 50) return fail('Referral share can be at most 50%.'); }
+          else { v = Math.round(Number(v)); if (!Number.isFinite(v) || v < 0 || v > 1e7) return fail('Check the value for ' + k.replace(/_/g, ' ') + '.'); if (/^ref_pct/.test(k) && v > 50) return fail('Referral share can be at most 50%.'); }
           stmts.push(db.prepare('INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(k, String(v)));
         }
         if (stmts.length) await db.batch(stmts);
