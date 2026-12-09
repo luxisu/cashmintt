@@ -2036,3 +2036,9 @@ h1,h2,h3,.ph2 h1,.hero3 h1,.sucard h2,.balc .big,.cm2 .nm,.ibanner h3,.how3 b,.s
 .dctask p{margin:3px 0 0;color:var(--mut);font-size:13.5px}
 .dctask .dcb{display:flex;gap:8px;flex:none}
 @media(max-width:700px){.dctask{flex-wrap:wrap}.dctask .dcb{width:100%}.dctask .dcb .btn{flex:1;justify-content:center}}
+
+/* read-only account details */
+.rofld{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;background:var(--bg);border:1px dashed var(--line2);color:var(--mut);font-size:14.5px;min-width:0}
+.rofld span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.rofld svg{flex:none;opacity:.7}
+.rofld .lnk{flex:none;font-size:13px}
