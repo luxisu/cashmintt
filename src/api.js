@@ -691,7 +691,7 @@ async function cryptoPrices(env) {
 async function markPaid(db, c, note, txHash, auto) {
   await db.batch([db.prepare("UPDATE cashouts SET status = 'paid', note = ?, tx_hash = ?, auto_paid = ?, updated_at = ? WHERE id = ? AND status IN ('requested','approved')").bind(note, txHash || null, auto ? 1 : 0, now(), c.id), db.prepare("UPDATE tx SET status = 'approved' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + c.id)]);
   const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
-  await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
+  await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (txHash ? ' Tap to see the transaction.' : note ? ' Reference: ' + note : ''));
 }
 export async function checkPayouts(env, db) {
   const s = await settings(db), res = { checked: 0, paid: 0, errors: [], notes: [] };
@@ -1058,7 +1058,7 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/history' && M === 'GET') {
       const tx = (await db.prepare("SELECT t.id, t.kind, t.amount, t.status, t.label, t.created_at, t.release_at, (SELECT c.tx_hash FROM cashouts c WHERE t.source = 'cashout' AND t.ext_id = 'c:' || c.id) AS tx_hash, (SELECT c.method FROM cashouts c WHERE t.source = 'cashout' AND t.ext_id = 'c:' || c.id) AS method, (SELECT r.status FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_status, (SELECT r.admin_note FROM release_requests r WHERE r.tx_id = t.id ORDER BY r.id DESC LIMIT 1) AS release_note FROM tx t WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100").bind(u.id).all()).results || [];
-      const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, note, created_at, updated_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 50').bind(u.id).all()).results || [];
+      const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, note, tx_hash, created_at, updated_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 50').bind(u.id).all()).results || [];
       return json({ tx, cashouts });
     }
     if (path === '/referrals' && M === 'GET') {
@@ -1236,7 +1236,7 @@ export async function onRequest({ request, env, params }) {
           await db.batch([db.prepare("UPDATE cashouts SET status = 'forfeited', note = ?, updated_at = ? WHERE id = ?").bind(note, now(), id), db.prepare("UPDATE tx SET status = 'approved', label = label || ' (forfeited)' WHERE source = 'cashout' AND ext_id = ?").bind('c:' + id)]);
         } else return fail('Unknown action');
         const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
-        if (body.action === 'paid') await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (note ? ' Reference: ' + note : ''));
+        if (body.action === 'paid') await notify(db, c.user_id, 'cashout_paid', 'Cash out sent: ' + usd(c.amount), 'Your ' + mn + ' cash out was paid.' + (CRYPTO.includes(c.method) && /\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/.test(note) ? ' Tap to see the transaction.' : note ? ' Reference: ' + note : ''));
         else if (body.action === 'reject') await notify(db, c.user_id, 'cashout_rejected', 'Cash out rejected', usd(c.amount) + ' was returned to your balance.' + (note ? ' Reason: ' + note : ''));
         else await notify(db, c.user_id, 'cashout_forfeited', 'Cash out forfeited', 'Your ' + usd(c.amount) + ' cash out was forfeited. Reason: ' + note);
         return json({ ok: true });
