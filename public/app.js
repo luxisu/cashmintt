@@ -255,17 +255,18 @@ V.flip=d=>{
  `<section><div class="sh4"><div><h2>${LEAFI()}Open flips</h2><p>Join one to take the other color. It flips instantly.</p></div></div><div class="sf flist">${d.open.length?d.open.map(row).join(''):emptyS('coin','No open flips','Create one and wait for someone to join, or flip against the bot.')}</div></section>
  ${d.mine.length?`<section><div class="sh4"><div><h2>${LEAFI()}Your recent flips</h2></div></div><div class="sf flist">${d.mine.map(row).join('')}</div></section>`:''}
  <section><div class="sh4"><div><h2>${LEAFI()}Recent results</h2></div></div><div class="sf flist">${d.recent.length?d.recent.map(row).join(''):emptyS('coin','No flips yet','')}</div></section>`};
+const coin3d=(sz)=>{let sl='';for(let k=0;k<12;k++){const z=(-4.4+k*0.8).toFixed(1);sl+=`<i class="fsl" style="transform:translateZ(${z}px)"></i>`}return`<div class="c3" style="--sz:${sz}px">${sl}<div class="c3f">${PEP('red',sz)}<span class="c3s"></span></div><div class="c3b">${PEP('green',sz)}<span class="c3s"></span></div></div>`};
 const flipAnim=(f)=>new Promise(res=>{const won=f.won,red=f.result==='red',rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const T=rm?{cd:0,spin:200}:{cd:1500,spin:4600};
- dlg('Get ready…','',`<div class="fanim fstage${rm?' rm':''}"><div class="fglow" style="--gc:${PEP_C[f.result]}"></div><div class="fcount" aria-live="polite"></div><div class="fwrap"><div class="fcoin" style="--end:${red?3600:3780}deg;--dur:${T.spin}ms"><div class="ff">${PEP('red',150)}</div><div class="fb">${PEP('green',150)}</div></div><div class="fshadow"></div></div><p class="fland">Landed on <b style="color:${PEP_C[f.result]}">${f.result}</b></p><p class="fout ${won?'ok':'bad'}">${won?'+':'−'}$<span class="fnum">0.00</span></p><div class="fconf" aria-hidden="true"></div><button class="btn full fdone" data-act="close" style="visibility:hidden">${won?'Nice':'OK'}</button></div>`);
- const st=$('.fstage'),cnt=$('.fcount'),h=$('.dlg .dh h2');OV.querySelector('.dlg').classList.add('fdlg');
- const step=(n)=>{if(!cnt)return;cnt.textContent=n;cnt.classList.remove('go');void cnt.offsetWidth;cnt.classList.add('go')};
- if(!rm){step('3');setTimeout(()=>step('2'),500);setTimeout(()=>step('1'),1000)}
- setTimeout(()=>{if(cnt)cnt.textContent='';if(h)h.textContent='Flipping…';st&&st.classList.add('spin')},T.cd);
- setTimeout(()=>{if(!st)return res();st.classList.add('landed');if(h)h.textContent=won?'You won!':'You lost';if(!rm)st.classList.add('fshake');
-  const amt=won?f.amount*2-(f.fee||0):f.amount,num=$('.fnum'),t0=performance.now(),D=rm?1:900;const tick=t=>{const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);if(num)num.textContent=(amt*e/100).toFixed(2);if(k<1)requestAnimationFrame(tick)};requestAnimationFrame(tick);
-  if(won&&!rm){const c=$('.fconf');if(c)c.innerHTML=Array.from({length:26},(_,i)=>`<i style="--x:${(Math.random()*2-1)*170}px;--y:${-80-Math.random()*140}px;--r:${Math.random()*720-360}deg;--d:${(Math.random()*.25).toFixed(2)}s;background:${i%2?PEP_C.red:PEP_C.green}"></i>`).join('')}
-  setTimeout(()=>{const b=$('.fdone');if(b)b.style.visibility='';res()},rm?0:700)},T.cd+T.spin);
+ const L=f.creator||{n:'Player'},R=f.opponent||{n:'Player'},Ls=f.side,Rs=f.side==='red'?'green':'red',winL=f.result===Ls;
+ const pl=(w,side,cls)=>`<div class="fpl ${cls}">${w.bot?`<span class="fbot fbig">${I('cpu',26)}</span>`:AVX({uid:w.uid,n:w.n,av:w.av},52)}<b>${esc(w.bot?'Mint Bot':w.n)}</b><span class="fpls">${PEP(side,18)}${side==='red'?'Red':'Green'}</span></div>`;
+ const turns=red?2880:3060,dur=rm?10:2700;
+ dlg('Coin toss','',`<div class="ftoss${rm?' rm':''}"><div class="fduel">${pl(L,Ls,'l'+(winL?' w':' x'))}<div class="farena"><div class="fglow" style="--gc:${PEP_C[f.result]}"></div><div class="farc" style="--dur:${dur}ms"><div class="fflip" style="--end:${turns}deg;--dur:${dur}ms">${coin3d(120)}</div></div><div class="fshadow2" style="--dur:${dur}ms"></div></div>${pl(R,Rs,'r'+(winL?' x':' w'))}</div><p class="fland">Landed on <b style="color:${PEP_C[f.result]}">${f.result}</b></p><p class="fout ${won?'ok':'bad'}">${won?'+':'−'}$<span class="fnum">0.00</span></p><div class="fconf" aria-hidden="true"></div><button class="btn full fdone" data-act="close" style="visibility:hidden">${won?'Nice':'OK'}</button></div>`);
+ const st=$('.ftoss'),h=$('.dlg .dh h2');OV.querySelector('.dlg').classList.add('fdlg');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>st&&st.classList.add('go')));
+ setTimeout(()=>{if(!st)return res();st.classList.add('landed');if(h)h.textContent=won?'You won!':'You lost';
+  const amt=won?f.amount*2-(f.fee||0):f.amount,num=$('.fnum'),t0=performance.now(),D=rm?1:800;const tick=t=>{const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);if(num)num.textContent=(amt*e/100).toFixed(2);if(k<1)requestAnimationFrame(tick)};requestAnimationFrame(tick);
+  if(won&&!rm){const c=$('.fconf');if(c)c.innerHTML=Array.from({length:24},(_,i)=>`<i style="--x:${(Math.random()*2-1)*170}px;--y:${-60-Math.random()*120}px;--r:${Math.random()*720-360}deg;--d:${(Math.random()*.2).toFixed(2)}s;background:${i%2?PEP_C.red:PEP_C.green}"></i>`).join('')}
+  setTimeout(()=>{const b=$('.fdone');if(b)b.style.visibility='';res()},rm?0:500)},dur+(rm?0:250));
 });
 
 const TROPHY=`<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><path d="M14 8h20v10a10 10 0 0 1-20 0z" fill="#ffcf4a"/><path d="M14 11H8v3a7 7 0 0 0 7 7M34 11h6v3a7 7 0 0 1-7 7" fill="none" stroke="#f0b323" stroke-width="3" stroke-linecap="round"/><path d="M20 27h8l-1 7h-6z" fill="#f0b323"/><rect x="15" y="34" width="18" height="6" rx="2" fill="#c98a12"/><path d="M19 12v6a5 5 0 0 0 3 4.6" fill="none" stroke="#fff6cf" stroke-width="2.4" stroke-linecap="round" opacity=".8"/></svg>`;
