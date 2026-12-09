@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -566,6 +566,7 @@ async function postback(env, db, req, slug, ip) {
   const r = await credit(db, s, { userId: uid, kind: 'offer', amount: cents, source: 'wall:' + slug, extId: txid, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5, offerRef: pick('offer_id', 'offerId', 'campaign_id', 'campaignId') });
   await log(r.dup ? 'duplicate' : 'credited ' + cents + 'c' + (r.status === 'pending' ? ' (pending)' : ''));
   if (!r.dup && !r.skipped) await payBoost(db, s, { userId: uid, slug, txid, cents, label: wall.name + ': ' + offer, hold: s.hold_hours * 36e5 });
+  if (!r.dup && !r.skipped && cents > 0) await postOffer(db, uid, cents, wall.name, offer);
   if (!r.dup) {
     const clicked = await db.prepare('SELECT 1 FROM clicks WHERE user_id = ? AND wall = ? AND created_at > ? LIMIT 1').bind(uid, slug, now() - 30 * DAY).first();
     if (!clicked) await riskEvent(db, uid, 'no_click', 'Reward from ' + wall.name + ' without opening it on Cashmint in the last 30 days (' + usd(cents) + ')');
@@ -690,25 +691,41 @@ async function cryptoPrices(env) {
 }
 // Posts each paid cash out to a Discord channel (Admin -> Settings -> Payout feed webhook).
 const WEBHOOK_RE = /^https:\/\/((ptb|canary)\.)?(discord\.com|discordapp\.com)\/api\/webhooks\/\d{5,25}\/[A-Za-z0-9_-]{20,120}$/;
+const mdSafe = (t) => String(t || '').replace(/[\\*_`~|>\[\]()#@<]/g, (m) => '\\' + m).replace(/\s+/g, ' ').trim();
+async function hookWho(db, userId) {
+  const u = await db.prepare('SELECT name, username, country FROM users WHERE id = ?').bind(userId).first();
+  const base = String(u ? (u.username || String(u.name || '').split(/\s+/)[0]) : 'member').replace(/[^\p{L}\p{N}]/gu, '') || 'member';
+  const masked = base.length < 2 ? base + '\\*'.repeat(10) : base[0] + '\\*'.repeat(10) + base[base.length - 1];
+  const cc = String((u && u.country) || '').toUpperCase();
+  const flag = /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) : '🌍';
+  return flag + ' ' + masked;
+}
+async function sendHook(url, content) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'CashMint', avatar_url: 'https://cashmint.me/discord-avatar.png', content: content.slice(0, 1900), allowed_mentions: { parse: [] } }), signal: ctl.signal });
+    return r.ok ? { ok: true } : { ok: false, error: 'Discord said HTTP ' + r.status };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; } finally { clearTimeout(t); }
+}
+// Posts each paid cash out to a Discord channel: "💵 Cashmint paid 🇺🇸 r**********0 $35.20 via Solana (SOL)."
 async function postPayout(db, c, txHash, test) {
   try {
     const s = await settings(db);
     if (!WEBHOOK_RE.test(s.payout_webhook || '')) return { ok: false, error: 'No webhook saved' };
-    const u = await db.prepare('SELECT name, username, country FROM users WHERE id = ?').bind(c.user_id).first();
-    // "💵 Cashmint paid 🇺🇸 r**********0 $35.20 via Solana (SOL)."
-    const base = String(u ? (u.username || String(u.name || '').split(/\s+/)[0]) : 'member').replace(/[^\p{L}\p{N}_]/gu, '') || 'member';
-    const masked = base.length < 2 ? base + '**********' : base[0] + '**********' + base[base.length - 1];
-    const cc = String((u && u.country) || '').toUpperCase();
-    const flag = /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) + ' ' : '🌍 ';
     const MN = { btc: 'Bitcoin (BTC)', ltc: 'Litecoin (LTC)', eth: 'Ethereum (ETH)', usdt: 'Tether (USDT) on Ethereum', sol: 'Solana (SOL)' };
     const mn = MN[c.method] || (METHODS[c.method] ? METHODS[c.method].n : c.method);
     const link = txHash && TX_LINK[c.method] ? TX_LINK[c.method] + encodeURIComponent(txHash) : '';
-    const content = (test ? '(test) ' : '') + '💵 Cashmint paid ' + flag + masked.replace(/[*_`~|>\\]/g, (m) => (m === '*' ? '\\*' : '')) + ' ' + usd(c.amount) + ' via ' + (link ? '[' + mn + '](<' + link + '>)' : mn) + '.';
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
-    try {
-      const r = await fetch(s.payout_webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'CashMint', avatar_url: 'https://cashmint.me/discord-avatar.png', content, allowed_mentions: { parse: [] } }), signal: ctl.signal });
-      return r.ok ? { ok: true } : { ok: false, error: 'Discord said HTTP ' + r.status };
-    } finally { clearTimeout(t); }
+    return await sendHook(s.payout_webhook, (test ? '(test) ' : '') + '💵 Cashmint paid ' + (await hookWho(db, c.user_id)) + ' ' + usd(c.amount) + ' via ' + (link ? '[' + mn + '](<' + link + '>)' : mn) + '.');
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; }
+}
+// Posts each tracked offer to a Discord channel: "🎯 🇺🇸 r**********0 earned $5.20 from Monopoly Go on Torox."
+async function postOffer(db, userId, cents, wallName, offer, test) {
+  try {
+    const s = await settings(db);
+    if (!WEBHOOK_RE.test(s.offers_webhook || '')) return { ok: false, error: 'No webhook saved' };
+    if (!test && cents < (s.offers_min_cents || 0)) return { ok: true, skipped: true };
+    const off = mdSafe(offer).slice(0, 80), wn = mdSafe(wallName).slice(0, 40);
+    return await sendHook(s.offers_webhook, (test ? '(test) ' : '') + '🎯 ' + (await hookWho(db, userId)) + ' earned ' + usd(cents) + (off && off !== wn ? ' from **' + off + '**' : '') + ' on ' + wn + '.');
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; }
 }
 async function markPaid(db, c, note, txHash, auto) {
@@ -1257,7 +1274,7 @@ export async function onRequest({ request, env, params }) {
         return json({ rows, today, window_min: ONLINE_MS / 6e4 });
       }
       if (a === 'webhook-test' && M === 'POST') {
-        const r = await postPayout(db, { user_id: u.id, amount: 500, method: 'sol' }, '', true);
+        const r = body.which === 'offers' ? await postOffer(db, u.id, 520, 'Torox', 'Monopoly Go', true) : await postPayout(db, { user_id: u.id, amount: 500, method: 'sol' }, '', true);
         return r.ok ? json({ ok: true }) : fail(r.error || 'Could not reach Discord.');
       }
       if (a === 'payout-check' && M === 'POST') {
@@ -1421,7 +1438,7 @@ export async function onRequest({ request, env, params }) {
         else await db.batch([db.prepare('DELETE FROM walls WHERE id = ?').bind(+id), db.prepare('DELETE FROM wall_logos WHERE wall_id = ?').bind(+id)]);
         return json({ ok: true });
       }
-      if (a === 'settings' && M === 'GET') return json({ settings: { ...s, discord_client_secret: '', payout_webhook: '' }, webhook_set: WEBHOOK_RE.test(s.payout_webhook || ''), discord_secret_set: !!dcCreds(env, s).secret, discord_env: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), discord_ready: !!(dcCreds(env, s).id && dcCreds(env, s).secret), allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
+      if (a === 'settings' && M === 'GET') return json({ settings: { ...s, discord_client_secret: '', payout_webhook: '', offers_webhook: '' }, webhook_set: WEBHOOK_RE.test(s.payout_webhook || ''), offers_hook_set: WEBHOOK_RE.test(s.offers_webhook || ''), discord_secret_set: !!dcCreds(env, s).secret, discord_env: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), discord_ready: !!(dcCreds(env, s).id && dcCreds(env, s).secret), allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
       if (a === 'settings' && M === 'POST') {
         const stmts = [];
         for (const k of Object.keys(DEFAULTS)) {
@@ -1438,6 +1455,7 @@ export async function onRequest({ request, env, params }) {
           else if (k === 'ann_style') { v = String(v); if (!['mint', 'blue', 'gold', 'red', 'purple'].includes(v)) v = 'mint'; }
           else if (k === 'ann_link') { v = String(v || '').trim(); if (v && !/^(https:\/\/[^\s<>"']{3,300}|#[a-z0-9-]{1,40})$/i.test(v)) return fail('The announcement link must start with https:// or be a page like #offers.'); }
           else if (k === 'discord_client_id') { v = String(v || '').trim(); if (v && !/^\d{17,20}$/.test(v)) return fail('The Discord Client ID is a long number (17 to 20 digits).'); }
+          else if (k === 'offers_webhook') { v = String(v || '').trim(); if (!v) continue; if (v === '-') v = ''; else if (!WEBHOOK_RE.test(v)) return fail('Paste a Discord webhook link. It starts with https://discord.com/api/webhooks/'); }
           else if (k === 'payout_webhook') { v = String(v || '').trim(); if (!v) continue; if (v === '-') v = ''; else if (!WEBHOOK_RE.test(v)) return fail('Paste a Discord webhook link. It starts with https://discord.com/api/webhooks/'); }
           else if (k === 'discord_client_secret') { v = String(v || '').trim(); if (!v) continue; if (v === '-') v = ''; else if (!/^[A-Za-z0-9_-]{20,80}$/.test(v)) return fail('That does not look like a Discord Client Secret. Copy it again from the OAuth2 page.'); }
           else if (k === 'discord_guild_id') { v = String(v || '').trim(); if (v && !/^\d{17,20}$/.test(v)) return fail('The Discord server ID is a long number (17 to 20 digits).'); }
