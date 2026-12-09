@@ -1085,12 +1085,12 @@ export async function onRequest({ request, env, params }) {
       if (!p || (p.banned && !isAdmin(env, u))) return fail('This member could not be found.', 404);
       const out = { id: p.id, name: pubName(p), username: p.username || '', bio: p.bio || '', av: p.avatar_v, joined: p.created_at, private: !!p.private, me: p.id === u.id };
       if (!p.private || p.id === u.id || isAdmin(env, u)) {
-        const st = await db.prepare("SELECT COALESCE(SUM(CASE WHEN kind IN ('offer','referral','bonus') THEN amount ELSE 0 END),0) AS earned, COALESCE(SUM(CASE WHEN kind = 'offer' THEN 1 ELSE 0 END),0) AS offers FROM tx WHERE user_id = ? AND status = 'approved'").bind(id).first();
+        const st = await db.prepare("SELECT COALESCE(SUM(CASE WHEN kind IN ('offer','referral','bonus') THEN amount ELSE 0 END),0) AS earned, COALESCE(SUM(CASE WHEN kind = 'offer' THEN 1 ELSE 0 END),0) AS offers FROM tx WHERE user_id = ? AND status IN ('approved','pending')").bind(id).first();
         const refs = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE referred_by = ?').bind(id).first()).n;
-        const month = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND kind = 'offer' AND status = 'approved' AND created_at > ?").bind(id, now() - 30 * DAY).first()).n;
-        const rank = month > 0 ? 1 + (await db.prepare("SELECT COUNT(*) AS n FROM (SELECT t.user_id, SUM(t.amount) AS e FROM tx t JOIN users x ON x.id = t.user_id WHERE t.kind = 'offer' AND t.status = 'approved' AND t.created_at > ? AND x.banned = 0 GROUP BY t.user_id HAVING e > ?)").bind(now() - 30 * DAY, month).first()).n : 0;
-        const recent = ((await db.prepare("SELECT kind, amount, label, created_at FROM tx WHERE user_id = ? AND status = 'approved' AND kind IN ('offer','referral') ORDER BY id DESC LIMIT 12").bind(id).all()).results || [])
-          .map((r) => ({ label: r.kind === 'referral' ? 'Referral bonus' : String(r.label || ''), amount: r.amount, at: r.created_at }));
+        const month = (await db.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE user_id = ? AND kind = 'offer' AND status IN ('approved','pending') AND created_at > ?").bind(id, now() - 30 * DAY).first()).n;
+        const rank = month > 0 ? 1 + (await db.prepare("SELECT COUNT(*) AS n FROM (SELECT t.user_id, SUM(t.amount) AS e FROM tx t JOIN users x ON x.id = t.user_id WHERE t.kind = 'offer' AND t.status IN ('approved','pending') AND t.created_at > ? AND x.banned = 0 GROUP BY t.user_id HAVING e > ?)").bind(now() - 30 * DAY, month).first()).n : 0;
+        const recent = ((await db.prepare("SELECT kind, amount, label, status, created_at FROM tx WHERE user_id = ? AND status IN ('approved','pending') AND kind IN ('offer','referral') ORDER BY id DESC LIMIT 12").bind(id).all()).results || [])
+          .map((r) => ({ label: r.kind === 'referral' ? 'Referral bonus' : String(r.label || ''), amount: r.amount, at: r.created_at, pending: r.status === 'pending' }));
         const paid = (await db.prepare("SELECT COUNT(*) AS n FROM cashouts WHERE user_id = ? AND status = 'paid'").bind(id).first()).n;
         Object.assign(out, { stats: { earned: st.earned, offers: st.offers, referrals: refs, month, rank, paid }, recent });
       }
