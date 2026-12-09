@@ -1836,8 +1836,8 @@ a.pd:hover{transform:translateY(-4px)}
 /* =====================================================================
    Cashmint Greenhouse: navy + mint, leaf shapes, top menu. Flat colors.
    ===================================================================== */
-:root{--bg:#10121c;--bg1:#171a28;--bg2:#1e2233;--bg3:#272c41;--bg4:#30364f;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--ink:#f2f4f8;--mut:#9ba1b8;--dim:#6b7189;--em:#4cf0ae;--emd:#0b2f22;--emt:rgba(76,240,174,.12);
- --leaf:26px 8px 26px 8px;--leafb:34px 10px 34px 10px;--leafs:14px 4px 14px 4px;--side:#10121c}
+:root{--bg:#232a3d;--bg1:#2c344a;--bg2:#363e57;--bg3:#404964;--bg4:#4b5571;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--ink:#f2f4f8;--mut:#9ba1b8;--dim:#6b7189;--em:#4cf0ae;--emd:#0b2f22;--emt:rgba(76,240,174,.12);
+ --leaf:26px 8px 26px 8px;--leafb:34px 10px 34px 10px;--leafs:14px 4px 14px 4px;--side:#232a3d}
 body{background:var(--bg);font-family:"DM Sans",Inter,system-ui,sans-serif}
 .wm{font-family:"DM Sans",Inter,sans-serif;letter-spacing:-.035em}
 /* ---------- layout: top menu instead of sidebar ---------- */
