@@ -2169,3 +2169,21 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .ftoss.rm .fflip{animation:none!important;transform:rotateX(var(--end))}
 .ftoss.rm .farc,.ftoss.rm .fshadow2{animation:none!important}
 @media(max-width:480px){.farena{width:130px}.fpl b{max-width:80px}.fpl .av,.fpl .fbig{width:44px;height:44px}}
+
+/* coin toss: slow-motion hang before landing */
+.ftoss.go .farena{animation:fcam var(--dur) linear forwards}
+@keyframes fcam{0%{transform:scale(1)}30%{transform:scale(1)}40%{transform:scale(1.14)}88%{transform:scale(1.2)}95%{transform:scale(1)}100%{transform:scale(1)}}
+.ftoss .fpl{transition:opacity .5s,transform .5s,filter .5s}
+.ftoss.go .fduel .fpl{animation:fdimp var(--dur) linear forwards}
+@keyframes fdimp{0%,30%{opacity:1;filter:none}40%,88%{opacity:.35;filter:blur(1px)}95%,100%{opacity:1;filter:none}}
+.ftoss.landed .fduel .fpl{animation:none}
+.fpulse{position:absolute;left:50%;bottom:30px;width:150px;height:150px;margin-left:-75px;border-radius:50%;border:2px solid rgba(255,255,255,.5);opacity:0;pointer-events:none}
+.ftoss.go .fpulse{animation:fbeat var(--dur) linear forwards}
+@keyframes fbeat{0%,36%{opacity:0;transform:scale(.7)}44%{opacity:.6;transform:scale(1)}52%{opacity:0;transform:scale(1.35)}54%{opacity:0;transform:scale(.7)}62%{opacity:.6;transform:scale(1)}70%{opacity:0;transform:scale(1.35)}72%{opacity:0;transform:scale(.7)}80%{opacity:.7;transform:scale(1)}88%{opacity:0;transform:scale(1.4)}100%{opacity:0}}
+.ftoss.go .farc{animation:farc2 var(--dur) linear forwards}
+.ftoss.go .fflip{animation:fflip2 var(--dur) linear forwards}
+.ftoss.go .fshadow2{animation:fshd2 var(--dur) linear forwards}
+/* fast toss up, quick fall, then slow-motion hover just above the table, then drop and bounce */
+@keyframes farc2{0%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.65,.35,1)}18%{transform:translateY(-165px) translateZ(70px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}31%{transform:translateY(-46px) translateZ(20px);animation-timing-function:cubic-bezier(.3,0,.7,1)}89%{transform:translateY(-16px) translateZ(6px);animation-timing-function:cubic-bezier(.6,0,1,.6)}93%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.6,.35,1)}96.5%{transform:translateY(-9px)}100%{transform:translateY(0)}}
+@keyframes fflip2{0%{transform:rotateX(0);animation-timing-function:linear}18%{transform:rotateX(calc(var(--end)*.52))}31%{transform:rotateX(calc(var(--end)*.8));animation-timing-function:cubic-bezier(.15,.55,.25,1)}89%{transform:rotateX(calc(var(--end) - 62deg)) rotateY(4deg);animation-timing-function:cubic-bezier(.5,0,1,1)}93%{transform:rotateX(calc(var(--end) + 10deg)) rotateY(-3deg)}96.5%{transform:rotateX(calc(var(--end) - 5deg))}100%{transform:rotateX(var(--end)) rotateY(0)}}
+@keyframes fshd2{0%{transform:scale(1);opacity:.55}18%{transform:scale(.35);opacity:.12}31%{transform:scale(.8);opacity:.4}89%{transform:scale(.92);opacity:.5}93%{transform:scale(1);opacity:.62}96.5%{transform:scale(.88)}100%{transform:scale(1);opacity:.55}}
