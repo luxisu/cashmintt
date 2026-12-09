@@ -9,6 +9,7 @@
 // Money is stored as whole cents (integers) everywhere.
 
 const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS flips(id INTEGER PRIMARY KEY AUTOINCREMENT, creator_id INTEGER NOT NULL, opponent_id INTEGER, bot INTEGER NOT NULL DEFAULT 0, amount INTEGER NOT NULL, side TEXT NOT NULL, status TEXT NOT NULL, seed TEXT NOT NULL, seed_hash TEXT NOT NULL, result TEXT, winner_id INTEGER, fee INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, done_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, note TEXT, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass TEXT NOT NULL, salt TEXT NOT NULL, ref_code TEXT UNIQUE NOT NULL, referred_by INTEGER, balance INTEGER NOT NULL DEFAULT 0, lifetime INTEGER NOT NULL DEFAULT 0, ref_earned INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, signup_ip TEXT, last_ip TEXT, country TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
@@ -51,7 +52,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0, invite_only: 1, member_invites: 3 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0, invite_only: 1, member_invites: 3, flip_on: 1, flip_bot: 1, flip_min: 10, flip_max: 500, flip_fee_pct: 0 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -829,6 +830,30 @@ export async function scheduled(env) {
   await checkPayouts(env, env.DB);
 }
 
+/* ---------- coin flip ---------- */
+// Provably fair: the seed's SHA-256 is shown when the flip is created; result = first byte of SHA-256(seed:id), even = red.
+const sha256hex = async (t) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))));
+async function flipResult(seed, id) { const h = await sha256hex(seed + ':' + id); return parseInt(h.slice(0, 2), 16) % 2 === 0 ? 'red' : 'green'; }
+async function flipMove(db, userId, amount, flipId, label, ext) {
+  // Coin flip money moves in and out of the balance without counting toward lifetime earnings.
+  await db.prepare("INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at) VALUES(?, 'flip', ?, 'approved', 'flip', ?, ?, ?)").bind(userId, amount, ext + ':' + flipId + ':' + userId, label, now()).run();
+}
+async function flipDebit(db, userId, amount, flipId, label, ext) {
+  const r = await db.prepare('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, userId, amount).run();
+  if (!r.meta || !r.meta.changes) return false;
+  await flipMove(db, userId, -amount, flipId, label, ext);
+  return true;
+}
+async function flipPay(db, userId, amount, flipId, label) {
+  await db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').bind(amount, userId).run();
+  await flipMove(db, userId, amount, flipId, label, 'win');
+}
+async function flipView(db, f, meId) {
+  const who = async (id) => { if (!id) return null; const u = await db.prepare('SELECT id, name, username, avatar_v FROM users WHERE id = ?').bind(id).first(); return u ? { uid: u.id, n: pubName(u), av: u.avatar_v } : null; };
+  return { id: f.id, amount: f.amount, side: f.side, status: f.status, bot: !!f.bot, result: f.result, seed_hash: f.seed_hash, seed: f.status === 'done' ? f.seed : undefined, created_at: f.created_at, done_at: f.done_at,
+    creator: await who(f.creator_id), opponent: f.bot ? { bot: true, n: 'Mint Bot' } : await who(f.opponent_id), winner: f.winner_id === 0 ? 'bot' : f.winner_id || null, mine: f.creator_id === meId || f.opponent_id === meId, won: f.status === 'done' ? f.winner_id === meId : undefined };
+}
+
 /* ---------- router ---------- */
 let ADMIN_LIST = null;
 export async function onRequest({ request, env, params }) {
@@ -1170,6 +1195,54 @@ export async function onRequest({ request, env, params }) {
       const all = new URL(request.url).searchParams.get('range') === 'all', since = all ? 0 : monthStart;
       const rows = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, SUM(t.amount) AS earned, COUNT(*) AS n FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind = 'offer' AND t.status IN ('approved','pending') AND t.created_at > ? AND u.banned = 0 GROUP BY u.id ORDER BY earned DESC LIMIT 25").bind(since).all()).results || [];
       return json({ ends: all ? 0 : monthEnd, prizes: all ? [] : [s.lb_prize_1, s.lb_prize_2, s.lb_prize_3], rows: rows.map((r) => ({ uid: r.id, av: r.avatar_v, n: pubName(r), earned: r.earned, tasks: r.n, me: r.id === u.id })) });
+    }
+    if (path === '/flip' && M === 'GET') {
+      const open = (await db.prepare("SELECT * FROM flips WHERE status = 'open' ORDER BY id DESC LIMIT 30").all()).results || [];
+      const recent = (await db.prepare("SELECT * FROM flips WHERE status = 'done' ORDER BY done_at DESC LIMIT 12").all()).results || [];
+      const mine = (await db.prepare("SELECT * FROM flips WHERE (creator_id = ?1 OR opponent_id = ?1) AND status = 'done' ORDER BY done_at DESC LIMIT 10").bind(u.id).all()).results || [];
+      const conv = async (l) => { const o = []; for (const f of l) o.push(await flipView(db, f, u.id)); return o; };
+      return json({ on: !!s.flip_on, bot: !!s.flip_bot, min: s.flip_min, max: s.flip_max, fee: s.flip_fee_pct, open: await conv(open), recent: await conv(recent), mine: await conv(mine) });
+    }
+    if (path.startsWith('/flip') && M === 'POST') {
+      if (!s.flip_on && !/\/cancel$/.test(path)) return fail('Coin flip is closed right now.');
+      if (u.frozen) return fail('Your account is under a quick security check. Contact support.', 403);
+      if (path === '/flip') {
+        const amount = Math.round(Number(body.amount) * 100), side = body.side === 'green' ? 'green' : 'red', bot = !!body.bot;
+        if (!Number.isInteger(amount) || amount < s.flip_min || amount > s.flip_max) return fail('Bets are from ' + usd(s.flip_min) + ' to ' + usd(s.flip_max) + '.');
+        if (bot && !s.flip_bot) return fail('Playing against the bot is turned off right now.');
+        if (!bot && (await db.prepare("SELECT COUNT(*) AS n FROM flips WHERE creator_id = ? AND status = 'open'").bind(u.id).first()).n >= 3) return fail('You can have 3 open flips at a time.');
+        const seed = rand(32), seed_hash = await sha256hex(seed);
+        const row = await db.prepare("INSERT INTO flips(creator_id, bot, amount, side, status, seed, seed_hash, created_at) VALUES(?,?,?,?, 'pending', ?, ?, ?) RETURNING id").bind(u.id, bot ? 1 : 0, amount, side, seed, seed_hash, now()).first();
+        if (!(await flipDebit(db, u.id, amount, row.id, 'Coin flip #' + row.id + ': bet on ' + side, 'bet'))) { await db.prepare('DELETE FROM flips WHERE id = ?').bind(row.id).run(); return fail('Your balance is too low for that bet.'); }
+        if (!bot) { await db.prepare("UPDATE flips SET status = 'open' WHERE id = ?").bind(row.id).run(); return json({ ok: true, flip: await flipView(db, await db.prepare('SELECT * FROM flips WHERE id = ?').bind(row.id).first(), u.id) }); }
+        const result = await flipResult(seed, row.id), won = result === side;
+        await db.prepare("UPDATE flips SET status = 'done', result = ?, winner_id = ?, done_at = ? WHERE id = ?").bind(result, won ? u.id : 0, now(), row.id).run();
+        if (won) await flipPay(db, u.id, amount * 2, row.id, 'Coin flip #' + row.id + ': won vs Mint Bot');
+        return json({ ok: true, flip: await flipView(db, await db.prepare('SELECT * FROM flips WHERE id = ?').bind(row.id).first(), u.id) });
+      }
+      const m = path.match(/^\/flip\/(\d+)\/(join|cancel)$/);
+      if (!m) return fail('Not found', 404);
+      const id = +m[1], f = await db.prepare('SELECT * FROM flips WHERE id = ?').bind(id).first();
+      if (!f || f.status !== 'open') return fail('This flip is no longer open.');
+      if (m[2] === 'cancel') {
+        if (f.creator_id !== u.id && !isAdmin(env, u)) return fail('Only the person who made it can cancel it.', 403);
+        const r = await db.prepare("UPDATE flips SET status = 'cancelled', done_at = ? WHERE id = ? AND status = 'open'").bind(now(), id).run();
+        if (!r.meta || !r.meta.changes) return fail('This flip is no longer open.');
+        await flipPay(db, f.creator_id, f.amount, id, 'Coin flip #' + id + ': cancelled, bet returned');
+        return json({ ok: true });
+      }
+      if (f.creator_id === u.id) return fail('You can\'t join your own flip.');
+      if ((await linkedAccounts(db, u.id)).some((x) => x.id === f.creator_id)) { await riskEvent(db, u.id, 'flip_alt', 'Tried to join coin flip #' + id + ' against linked account #' + f.creator_id); return fail('You can\'t play against an account linked to yours.', 403); }
+      const lock = await db.prepare("UPDATE flips SET status = 'joining', opponent_id = ? WHERE id = ? AND status = 'open'").bind(u.id, id).run();
+      if (!lock.meta || !lock.meta.changes) return fail('Someone else just joined this flip.');
+      if (!(await flipDebit(db, u.id, f.amount, id, 'Coin flip #' + id + ': bet on ' + (f.side === 'red' ? 'green' : 'red'), 'bet'))) { await db.prepare("UPDATE flips SET status = 'open', opponent_id = NULL WHERE id = ?").bind(id).run(); return fail('Your balance is too low for this flip.'); }
+      const result = await flipResult(f.seed, id), winner = result === f.side ? f.creator_id : u.id;
+      const pot = f.amount * 2, fee = Math.floor((pot * Math.max(0, Math.min(20, s.flip_fee_pct))) / 100);
+      await db.prepare("UPDATE flips SET status = 'done', result = ?, winner_id = ?, fee = ?, done_at = ? WHERE id = ?").bind(result, winner, fee, now(), id).run();
+      await flipPay(db, winner, pot - fee, id, 'Coin flip #' + id + ': won');
+      const loser = winner === u.id ? f.creator_id : u.id;
+      if (f.creator_id !== u.id) await notify(db, f.creator_id, 'flip', winner === f.creator_id ? 'You won a coin flip: +' + usd(pot - fee) : 'You lost a coin flip: −' + usd(f.amount), 'Coin flip #' + id + ' landed on ' + result + '.');
+      return json({ ok: true, flip: await flipView(db, await db.prepare('SELECT * FROM flips WHERE id = ?').bind(id).first(), u.id), loser });
     }
     if (path === '/cashout' && M === 'POST') {
       if (u.frozen) return fail('Your withdrawals are frozen for a quick security check. Contact support.', 403);
