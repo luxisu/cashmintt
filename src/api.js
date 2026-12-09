@@ -694,14 +694,19 @@ async function postPayout(db, c, txHash, test) {
   try {
     const s = await settings(db);
     if (!WEBHOOK_RE.test(s.payout_webhook || '')) return { ok: false, error: 'No webhook saved' };
-    const u = await db.prepare('SELECT name, username, private FROM users WHERE id = ?').bind(c.user_id).first();
-    const who = !u || u.private ? 'A member' : pubName(u);
-    const mn = METHODS[c.method] ? METHODS[c.method].n : c.method;
+    const u = await db.prepare('SELECT name, username, country FROM users WHERE id = ?').bind(c.user_id).first();
+    // "💵 Cashmint paid 🇺🇸 r**********0 $35.20 via Solana (SOL)."
+    const base = String(u ? (u.username || String(u.name || '').split(/\s+/)[0]) : 'member').replace(/[^\p{L}\p{N}_]/gu, '') || 'member';
+    const masked = base.length < 2 ? base + '**********' : base[0] + '**********' + base[base.length - 1];
+    const cc = String((u && u.country) || '').toUpperCase();
+    const flag = /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) + ' ' : '🌍 ';
+    const MN = { btc: 'Bitcoin (BTC)', ltc: 'Litecoin (LTC)', eth: 'Ethereum (ETH)', usdt: 'Tether (USDT) on Ethereum', sol: 'Solana (SOL)' };
+    const mn = MN[c.method] || (METHODS[c.method] ? METHODS[c.method].n : c.method);
     const link = txHash && TX_LINK[c.method] ? TX_LINK[c.method] + encodeURIComponent(txHash) : '';
-    const embed = { color: 0x4cf0ae, title: (test ? 'Test: ' : '') + usd(c.amount) + ' sent via ' + mn, description: '**' + who.replace(/[*_`~|>]/g, '') + '** just cashed out on Cashmint.' + (link ? '\n[View transaction](' + link + ')' : ''), timestamp: new Date().toISOString(), footer: { text: 'cashmint.me' } };
+    const content = (test ? '(test) ' : '') + '💵 Cashmint paid ' + flag + masked.replace(/[*_`~|>\\]/g, (m) => (m === '*' ? '\\*' : '')) + ' ' + usd(c.amount) + ' via ' + (link ? '[' + mn + '](<' + link + '>)' : mn) + '.';
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
     try {
-      const r = await fetch(s.payout_webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'Cashmint Payouts', embeds: [embed], allowed_mentions: { parse: [] } }), signal: ctl.signal });
+      const r = await fetch(s.payout_webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'Cashmint Payouts', content, allowed_mentions: { parse: [] } }), signal: ctl.signal });
       return r.ok ? { ok: true } : { ok: false, error: 'Discord said HTTP ' + r.status };
     } finally { clearTimeout(t); }
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; }
