@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cashmint · Arcade</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--bg:#121427;--s1:#1a1d35;--s2:#232745;--s3:#2e3357;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--ink:#f4f5ff;--mut:#a3a8cc;--dim:#6f7499;--em:#4cf0ae;--emd:#08281c;--hd:"Archivo Black","Anton",sans-serif}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Poppins,"DM Sans",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.nav{background:var(--s1);border-bottom:3px solid var(--bg)}
+.nav .in{max-width:1260px;margin:0 auto;padding:0 28px;height:74px;display:flex;align-items:center;gap:26px}
+.wm{display:flex;align-items:center;gap:10px;font:24px var(--hd);letter-spacing:-.02em}.wm b{color:var(--em);font-weight:400}
+.links{display:flex;gap:6px;flex:1}
+.links a{height:42px;display:flex;align-items:center;padding:0 16px;border-radius:12px;font-weight:600;color:var(--mut)}
+.links a.on{background:var(--em);color:var(--emd);font-weight:700}
+.coin{display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 8px;border-radius:14px;background:var(--bg);font-weight:700}
+.coin .c{width:30px;height:30px;border-radius:50%;background:var(--em);color:var(--emd);display:grid;place-items:center;font:14px var(--hd)}
+.coin .plus{width:32px;height:32px;border-radius:10px;background:var(--em);color:var(--emd);display:grid;place-items:center;font:18px var(--hd)}
+.lvl{display:flex;align-items:center;gap:10px}
+.ring{width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--em) 0 62%,var(--s3) 0);display:grid;place-items:center}
+.ring span{width:36px;height:36px;border-radius:50%;background:var(--s1);display:grid;place-items:center;font:13px var(--hd)}
+main{max-width:1260px;margin:0 auto;padding:24px 28px 60px}
+.hero{display:grid;grid-template-columns:1.35fr 1fr;gap:18px}
+.player{position:relative;padding:28px;border-radius:26px;background:var(--em);color:var(--emd);overflow:hidden}
+.player .badge{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:99px;background:var(--emd);color:var(--em);font:13px var(--hd);letter-spacing:.04em}
+.player h1{font:56px/1 var(--hd);letter-spacing:-.03em;margin-top:16px}
+.player p{font-weight:600;opacity:.75;margin-top:4px}
+.xp{margin-top:20px;max-width:440px}
+.xp .bar{height:14px;border-radius:99px;background:rgba(8,40,28,.18);overflow:hidden}.xp .bar i{display:block;width:62%;height:100%;background:var(--emd);border-radius:99px}
+.xp .row{display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-top:6px}
+.player .acts{display:flex;gap:10px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:50px;padding:0 24px;border-radius:15px;background:var(--emd);color:var(--em);font:15px var(--hd);letter-spacing:.02em;box-shadow:0 5px 0 rgba(0,0,0,.35)}
+.btn.lite{background:rgba(8,40,28,.12);color:var(--emd);box-shadow:none}
+.player .mascot{position:absolute;right:26px;bottom:-10px;width:210px;opacity:.95}
+.quests{padding:24px;border-radius:26px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
+.quests h2{font:20px var(--hd);display:flex;justify-content:space-between;align-items:center}
+.quests h2 small{font:600 12.5px Poppins,sans-serif;color:var(--mut)}
+.q{display:flex;align-items:center;gap:12px;padding:12px;margin-top:10px;border-radius:16px;background:var(--s2)}
+.q .ck{width:30px;height:30px;flex:none;border-radius:9px;background:var(--s3);display:grid;place-items:center;color:var(--dim);font-weight:800}
+.q.done .ck{background:var(--em);color:var(--emd)}
+.q b{display:block;font-size:14.5px}.q small{color:var(--mut);font-size:12.5px}
+.q .rw{margin-left:auto;height:30px;padding:0 10px;border-radius:9px;background:var(--bg);color:var(--em);font:13px var(--hd);display:flex;align-items:center}
+.q .pb{height:5px;border-radius:9px;background:var(--s3);margin-top:6px;width:140px;overflow:hidden}.q .pb i{display:block;height:100%;background:var(--em)}
+.sh{display:flex;align-items:center;justify-content:space-between;margin:36px 0 16px}
+.sh h2{font:28px var(--hd);letter-spacing:-.02em}
+.sh h2 span{color:var(--em)}
+.sh a{height:40px;display:flex;align-items:center;padding:0 16px;border-radius:12px;background:var(--s1);font-weight:700;box-shadow:inset 0 0 0 1px var(--line)}
+.cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.ac{position:relative;aspect-ratio:3/4.3;border-radius:22px;overflow:hidden;background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px var(--line2)}
+.ac .hot{position:absolute;left:10px;top:10px;height:26px;padding:0 10px;border-radius:9px;background:#ff5d5d;color:#fff;font:12px var(--hd);display:flex;align-items:center;letter-spacing:.05em}
+.ac .info{position:absolute;left:8px;right:8px;bottom:8px;padding:12px;border-radius:16px;background:rgba(18,20,39,.94)}
+.ac b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac small{color:var(--mut);font-size:12px}
+.ac .pay{margin-top:8px;height:34px;border-radius:11px;background:var(--em);color:var(--emd);font:15px var(--hd);display:flex;align-items:center;justify-content:center}
+.walls{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.wl{display:flex;align-items:center;gap:16px;padding:16px;border-radius:22px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
+.wl .lg{width:70px;height:70px;flex:none;border-radius:20px;display:grid;place-items:center;font:22px var(--hd);color:#fff;box-shadow:0 5px 0 rgba(0,0,0,.3)}
+.wl b{font:17px var(--hd)}.wl small{display:block;color:var(--mut)}
+.wl .st{color:#f6c26b;font-size:13px}
+.wl .play{margin-left:auto;height:42px;padding:0 16px;font-size:14px}
+.lb{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:0}
+.pl{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:20px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
+.pl .rk{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font:16px var(--hd);color:var(--bg)}
+.pl b{display:block}.pl small{color:var(--mut)}.pl .v{margin-left:auto;font:18px var(--hd);color:var(--em)}
+.bnav{display:none}
+@media(max-width:700px){
+ .links,.lvl{display:none}.nav .in{padding:0 16px;height:64px}main{padding:16px 16px 110px}
+ .hero{grid-template-columns:1fr}.player{padding:22px}.player h1{font-size:42px}.player .mascot{display:none}.player .acts .btn{flex:1;padding:0 10px;height:46px}
+ .cards{display:flex;overflow-x:auto;margin:0 -16px;padding:0 16px}.ac{flex:0 0 46%}
+ .walls,.lb{grid-template-columns:1fr}.sh h2{font-size:22px}.sh{margin:28px 0 12px}
+ .bnav{display:flex;position:fixed;left:12px;right:12px;bottom:12px;height:70px;border-radius:22px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2);justify-content:space-around;align-items:center;font-size:11.5px;font-weight:700;color:var(--mut)}.bnav .on{color:var(--em)}
+ .bnav .mid{width:58px;height:58px;margin-top:-30px;border-radius:18px;background:var(--em);color:var(--emd);display:grid;place-items:center;font:13px var(--hd);box-shadow:0 5px 0 rgba(0,0,0,.35)}
+}
+</style></head><body>
+<header class="nav"><div class="in"><a class="wm" id="wm"></a><nav class="links"><a class="on">Earn</a><a>Offers</a><a>Surveys</a><a>Leaderboard</a><a>Rewards</a></nav><span class="coin"><span class="c">$</span>12.40<span class="plus">+</span></span><span class="lvl"><span class="ring"><span>4</span></span></span></div></header>
+<main>
+ <section class="hero">
+  <div class="player"><span class="badge">LEVEL 4 · SPROUT</span><h1>$12.40</h1><p>Ready to cash out · $6.50 on the way</p>
+   <div class="xp"><div class="bar"><i></i></div><div class="row"><span>620 / 1,000 XP</span><span>Level 5 unlocks a +2% bonus</span></div></div>
+   <div class="acts"><a class="btn">CASH OUT</a><a class="btn lite">HISTORY</a></div>
+   <svg class="mascot" viewBox="0 0 200 200"><circle cx="100" cy="120" r="70" fill="#08281c" opacity=".12"/><path d="M100 190 C 98 150, 102 110, 100 70" stroke="#08281c" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M100 125 C 55 125 30 98 26 62 C 66 62 98 88 100 125Z" fill="#08281c"/><path d="M101 100 C 146 100 170 72 174 36 C 134 36 104 62 101 100Z" fill="#08281c"/><circle cx="60" cy="88" r="5" fill="#4cf0ae"/><circle cx="76" cy="92" r="5" fill="#4cf0ae"/></svg>
+  </div>
+  <div class="quests"><h2>Daily quests <small>resets in 5h 12m</small></h2>
+   <div class="q done"><span class="ck">✓</span><div><b>Claim your daily bonus</b><small>Done · 3 day streak</small></div><span class="rw">+$0.05</span></div>
+   <div class="q"><span class="ck">2</span><div><b>Finish 1 offer today</b><div class="pb"><i style="width:40%"></i></div></div><span class="rw">+50 XP</span></div>
+   <div class="q"><span class="ck">3</span><div><b>Invite a friend</b><small>They join with your code</small></div><span class="rw">+100 XP</span></div>
+  </div>
+ </section>
+ <div class="sh"><h2>HOT <span>OFFERS</span></h2><a>See all 26 →</a></div>
+ <section class="cards" id="cards"></section>
+ <div class="sh"><h2>OFFER <span>WALLS</span></h2></div>
+ <section class="walls" id="walls"></section>
+ <div class="sh"><h2>TOP <span>EARNERS</span></h2><a>Leaderboard →</a></div>
+ <section class="lb"><div class="pl"><span class="rk" style="background:#ffcf4a">1</span><div><b>Mia R.</b><small>$10 prize</small></div><span class="v">$42.10</span></div><div class="pl"><span class="rk" style="background:#c9d2df">2</span><div><b>Jay P.</b><small>$5 prize</small></div><span class="v">$29.75</span></div><div class="pl"><span class="rk" style="background:#d9925a">3</span><div><b>Sam L.</b><small>$2.50 prize</small></div><span class="v">$16.40</span></div></section>
+</main>
+<nav class="bnav"><span class="on">Earn</span><span>Offers</span><span class="mid">CASH</span><span>Ranks</span><span>More</span></nav>
+<script src="common.js"></script><script>
+wm.innerHTML=LOGO(34)+'<span>Cash<b>mint</b></span>';
+cards.innerHTML=OFFERS.map((o,i)=>`<div class="ac" style="background-image:url(${o[3]})">${i<2?'<span class="hot">HOT</span>':''}<div class="info"><b>${o[0]}</b><small>${o[1]}</small><div class="pay">${o[2]}</div></div></div>`).join('');
+walls.innerHTML=WALLS.map(w=>`<div class="wl"><span class="lg" style="background:${w[1]}">${w[2]}</span><div><b>${w[0]}</b><small>${w[3]}</small><span class="st">★★★★★</span></div><a class="btn play">PLAY</a></div>`).join('');
+</script></body></html>

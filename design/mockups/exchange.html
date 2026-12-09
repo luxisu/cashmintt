@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cashmint · Exchange</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--bg:#0d0f18;--s1:#141724;--s2:#1b1f2f;--s3:#252a3d;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--ink:#eef1f7;--mut:#959bb3;--dim:#666c85;--em:#4cf0ae;--emd:#0b2f22;--mono:"DejaVu Sans Mono","Anonymous Pro",monospace}
+body{background:var(--bg);color:var(--ink);font:14.5px/1.5 Inter,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.app{display:grid;grid-template-columns:76px minmax(0,1fr);min-height:100vh}.app>div{min-width:0}
+.rail{background:#0a0c14;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 0}
+.rail .it{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;color:var(--dim)}
+.rail .it.on{background:var(--emd);color:var(--em);box-shadow:inset 0 0 0 1px rgba(76,240,174,.3)}
+.rail .sp{flex:1}
+.tape{height:40px;background:#0a0c14;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:34px;padding:0 24px;overflow:hidden;font:600 13px var(--mono);white-space:nowrap;color:var(--mut)}
+.tape b{color:var(--ink)}.tape em{font-style:normal;color:var(--em)}.tape .lb{color:var(--em);letter-spacing:.12em}
+.top{display:flex;align-items:center;gap:14px;padding:18px 28px}
+.top h1{font-size:24px;font-weight:800;letter-spacing:-.03em;flex:1}
+.top h1 small{display:block;font-size:13px;font-weight:500;color:var(--mut);letter-spacing:0}
+.pill{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:12px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line);font:700 14px var(--mono)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;padding:0 18px;border-radius:12px;background:var(--em);color:var(--emd);font-weight:800}
+.btn.sec{background:var(--s2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+main{padding:0 28px 50px}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.panel{background:var(--s1);border-radius:18px;box-shadow:inset 0 0 0 1px var(--line);padding:22px}
+.ph{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.ph h2{font-size:15px;font-weight:700;color:var(--mut);letter-spacing:.02em}
+.seg{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:10px}
+.seg span{padding:4px 10px;border-radius:7px;font:600 12px var(--mono);color:var(--dim)}.seg .on{background:var(--s3);color:var(--ink)}
+.bal{display:flex;align-items:flex-end;gap:16px}
+.bal .v{font:700 56px/1 var(--mono);letter-spacing:-.04em}
+.chg{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;background:var(--emd);color:var(--em);font:700 13px var(--mono);margin-bottom:8px}
+.chart{margin:18px 0 6px;height:150px}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.kp div+div{border-left:1px solid var(--line);padding-left:16px}
+.kp small{display:block;color:var(--dim);font-size:12px;font-weight:600}.kp b{font:700 18px var(--mono)}
+.kp b.am{color:#f6c26b}
+.acts{display:flex;gap:10px;margin-top:18px}
+.mv{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.mv:first-of-type{border-top:0}
+.mv img{width:44px;height:44px;border-radius:12px;object-fit:cover}
+.mv b{display:block;font-size:14.5px}.mv small{color:var(--dim);font-size:12.5px}
+.mv .p{margin-left:auto;text-align:right;font:700 15px var(--mono);color:var(--em)}
+.mv .p small{display:block;font:600 11px var(--mono);color:var(--dim)}
+.board{margin-top:16px}
+.tabs{display:flex;gap:6px}
+.tabs span{height:32px;display:flex;align-items:center;padding:0 12px;border-radius:9px;background:var(--bg);font-weight:600;font-size:13px;color:var(--mut)}.tabs .on{background:var(--s3);color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th{text-align:left;font:600 11.5px var(--mono);color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.of{display:flex;align-items:center;gap:12px}.of img{width:46px;height:46px;border-radius:12px;object-fit:cover}
+.of b{display:block}.of small{color:var(--dim);font-size:12.5px}
+.ct{height:24px;display:inline-flex;align-items:center;padding:0 9px;border-radius:7px;background:var(--s3);font-size:12px;font-weight:600;color:var(--mut)}
+.num{font:700 16px var(--mono);color:var(--em);text-align:right}
+td.r{text-align:right}
+.star{color:#f6c26b;font-size:12px;letter-spacing:1px}
+.walls{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.wl{display:flex;align-items:center;gap:14px}
+.wl .lg{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;color:#fff}
+.wl b{display:block}.wl small{color:var(--dim)}
+.wl .btn{margin-left:auto;height:36px;padding:0 14px;font-size:13px}
+.bnav{display:none}
+@media(max-width:700px){
+ .app{grid-template-columns:1fr}.rail{display:none}.top{padding:14px 16px}.top .hs{display:none}main{padding:0 16px 100px}
+ .grid{grid-template-columns:1fr}.bal .v{font-size:40px}.kp{grid-template-columns:repeat(2,1fr);row-gap:12px}.kp div:nth-child(3){border-left:0;padding-left:0}
+ .chart{height:110px}.acts .btn{flex:1}
+ th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){display:none}td{padding:10px 6px}
+ .walls{grid-template-columns:1fr}
+ .bnav{display:flex;position:fixed;left:0;right:0;bottom:0;height:68px;background:#0a0c14;border-top:1px solid var(--line);justify-content:space-around;align-items:center;font-size:11.5px;font-weight:700;color:var(--dim)}.bnav .on{color:var(--em)}
+}
+</style></head><body>
+<div class="app">
+ <aside class="rail"><span id="lg"></span><span class="it on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg></span><span class="it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z"/></svg></span><span class="it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12h2"/></svg></span><span class="it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/></svg></span><span class="it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a4 4 0 0 0 0-8M22 21a6 6 0 0 0-4-5.6"/></svg></span><span class="sp"></span><span class="it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span></aside>
+ <div>
+  <div class="tape" id="tape"></div>
+  <div class="top"><h1>Good evening, Lex<small>Markets are open · 26 offers available for you</small></h1><span class="pill hs"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>2</span><span class="pill">$12.40</span><a class="btn">Cash out</a></div>
+  <main>
+   <div class="grid">
+    <section class="panel"><div class="ph"><h2>YOUR BALANCE</h2><div class="seg"><span>1D</span><span class="on">7D</span><span>30D</span><span>ALL</span></div></div>
+     <div class="bal"><span class="v">$12.40</span><span class="chg">▲ +$6.50 this week</span></div>
+     <svg class="chart" viewBox="0 0 600 150" width="100%" preserveAspectRatio="none"><g stroke="rgba(255,255,255,.05)"><path d="M0 37h600M0 75h600M0 112h600"/></g><path d="M0 140 L60 138 L120 130 L180 132 L240 110 L300 112 L360 92 L420 96 L480 60 L540 52 L600 30 L600 150 L0 150Z" fill="rgba(76,240,174,.09)"/><path d="M0 140 L60 138 L120 130 L180 132 L240 110 L300 112 L360 92 L420 96 L480 60 L540 52 L600 30" fill="none" stroke="#4cf0ae" stroke-width="2.5"/><circle cx="600" cy="30" r="5" fill="#4cf0ae"/></svg>
+     <div class="kp"><div><small>Pending</small><b class="am">$6.50</b></div><div><small>Lifetime</small><b>$12.40</b></div><div><small>Referrals</small><b>$0.00</b></div><div><small>To cash out</small><b style="color:var(--em)">Ready</b></div></div>
+     <div class="acts"><a class="btn">Cash out now</a><a class="btn sec">View history</a></div>
+    </section>
+    <section class="panel"><div class="ph"><h2>TOP MOVERS</h2><span class="ct">Highest payouts</span></div><div id="movers"></div></section>
+   </div>
+   <section class="panel board"><div class="ph"><h2>OFFER BOARD</h2><div class="tabs"><span class="on">All 26</span><span>Apps 9</span><span>Casinos 15</span><span>Games 2</span></div></div>
+    <table><thead><tr><th>Offer</th><th>Category</th><th>Rating</th><th style="text-align:right">Payout</th><th></th></tr></thead><tbody id="rows"></tbody></table></section>
+   <div class="walls" id="walls"></div>
+  </main>
+ </div>
+</div>
+<nav class="bnav"><span class="on">Overview</span><span>Offers</span><span>Cash out</span><span>Ranks</span><span>More</span></nav>
+<script src="common.js"></script><script>
+lg.innerHTML=LOGO(38);
+tape.innerHTML='<span class="lb">● LIVE</span>'+[...LIVE,...LIVE].map(l=>`<span><b>${l[0]}</b> ${l[1]} <em>${l[2]}</em></span>`).join('');
+movers.innerHTML=OFFERS.slice(0,4).map(o=>`<div class="mv"><img src="${o[3]}"><div><b>${o[0]}</b><small>${o[1]}</small></div><div class="p">${o[2]}<small>payout</small></div></div>`).join('');
+rows.innerHTML=OFFERS.map((o,i)=>`<tr><td><div class="of"><img src="${o[3]}"><div><b>${o[0]}</b><small>${o[4]}</small></div></div></td><td><span class="ct">${o[1]}</span></td><td><span class="star">${'★'.repeat(5-(i%2))}${'☆'.repeat(i%2)}</span></td><td class="num">${o[2]}</td><td class="r"><a class="btn sec" style="height:36px;padding:0 14px">Start</a></td></tr>`).join('');
+walls.innerHTML=WALLS.map(w=>`<div class="panel wl"><span class="lg" style="background:${w[1]}">${w[2]}</span><div><b>${w[0]}</b><small>${w[3]}</small></div><a class="btn">Open</a></div>`).join('');
+</script></body></html>

@@ -1,0 +1,119 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cashmint · Greenhouse</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--bg:#10121c;--s1:#171a28;--s2:#1e2233;--s3:#272c41;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--ink:#f2f4f8;--mut:#9ba1b8;--dim:#6b7189;--em:#4cf0ae;--emd:#0b2f22;--leaf:28px 8px 28px 8px}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "DM Sans",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.wm{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:-.03em}.wm b{color:var(--em)}
+/* top nav */
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.nav .in{max-width:1240px;margin:0 auto;padding:0 28px;height:72px;display:flex;align-items:center;gap:28px}
+.links{display:flex;gap:4px;flex:1}
+.links a{position:relative;padding:10px 14px;border-radius:12px;font-weight:600;color:var(--mut)}
+.links a.on{color:var(--ink)}
+.links a.on::after{content:"";position:absolute;left:50%;bottom:-15px;width:18px;height:10px;transform:translateX(-50%);background:var(--em);border-radius:10px 0 10px 0}
+.r{display:flex;align-items:center;gap:10px}
+.ib{width:42px;height:42px;border-radius:13px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;color:var(--mut)}
+.bal{display:flex;align-items:center;gap:10px;height:42px;padding:0 6px 0 14px;border-radius:13px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line);font-weight:800}
+.bal i{width:30px;height:30px;border-radius:9px;background:var(--em);display:grid;place-items:center;color:var(--emd)}
+.av{width:42px;height:42px;border-radius:50%;background:#2c3a35;display:grid;place-items:center;font-weight:800;color:var(--em);font-size:14px}
+/* live */
+.live{max-width:1240px;margin:0 auto;padding:14px 28px;display:flex;gap:10px;overflow:hidden}
+.lv{flex:none;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 6px;border-radius:99px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--mut);white-space:nowrap}
+.lv .d{width:24px;height:24px;border-radius:50%;background:var(--s3);display:grid;place-items:center;font-size:10px;font-weight:800;color:var(--ink)}
+.lv b{color:var(--ink);font-weight:700}.lv em{font-style:normal;color:var(--em);font-weight:800}
+.tag{flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 13px;border-radius:99px;background:var(--emd);color:var(--em);font-weight:800;font-size:12px;letter-spacing:.08em}
+.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--em)}
+main{max-width:1240px;margin:0 auto;padding:6px 28px 60px}
+/* hero */
+.hero{display:grid;grid-template-columns:1.55fr 1fr;gap:18px}
+.garden{position:relative;display:grid;grid-template-columns:200px 1fr;gap:28px;align-items:center;padding:30px 34px;border-radius:34px 10px 34px 10px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2);overflow:hidden}
+.garden .pot{position:relative;height:230px}
+.hi{font-family:Lora,serif;font-style:italic;font-size:19px;color:var(--mut)}
+.lab{margin-top:14px;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--em)}
+.big{font-size:66px;font-weight:800;letter-spacing:-.05em;line-height:1;margin-top:6px}
+.grow{margin-top:12px;color:var(--mut);font-weight:600}
+.grow b{color:var(--em)}
+.acts{display:flex;gap:10px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 22px;border-radius:16px 5px 16px 5px;background:var(--em);color:var(--emd);font-weight:800;font-size:15px}
+.btn.sec{background:var(--s2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+.side{display:grid;gap:18px}
+.card{padding:22px;border-radius:var(--leaf);background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
+.card h3{font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px}
+.st small{display:block;color:var(--dim);font-size:12px;font-weight:600}.st b{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.st b.am{color:#f6c26b}
+.daily{display:flex;align-items:center;gap:14px}
+.daily .sun{width:52px;height:52px;flex:none;border-radius:16px 5px 16px 5px;background:#3a2f17;display:grid;place-items:center;color:#f6c26b}
+.daily p{color:var(--mut);font-size:13.5px}
+.daily .btn{height:40px;padding:0 16px;margin-left:auto;font-size:14px}
+/* sections */
+.sh{display:flex;align-items:end;justify-content:space-between;margin:38px 0 16px}
+.sh h2{font-size:26px;font-weight:800;letter-spacing:-.035em;display:flex;align-items:center;gap:10px}
+.sh h2 svg{color:var(--em)}
+.sh p{color:var(--mut);margin-top:2px}
+.see{font-weight:700;color:var(--em)}
+/* offer cards */
+.offers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.oc{border-radius:var(--leaf);background:var(--s1);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.oc .img{position:relative;aspect-ratio:4/4.2;background-size:cover;background-position:center}
+.oc .cat{position:absolute;left:12px;top:12px;height:26px;padding:0 10px;border-radius:99px;background:var(--bg);font-size:12px;font-weight:700;display:flex;align-items:center}
+.oc .bd{padding:14px 16px 16px}
+.oc .t{font-weight:800;font-size:16px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc .d{color:var(--mut);font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc .ft{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
+.oc .rw{height:36px;display:inline-flex;align-items:center;padding:0 14px;border-radius:14px 4px 14px 4px;background:var(--em);color:var(--emd);font-weight:800;font-size:16px}
+.oc .go{width:36px;height:36px;border-radius:12px;background:var(--s2);display:grid;place-items:center;color:var(--mut)}
+/* walls */
+.walls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.wl{display:flex;align-items:center;gap:16px;padding:18px;border-radius:var(--leaf);background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
+.wl .lg{width:60px;height:60px;flex:none;border-radius:20px 6px 20px 6px;display:grid;place-items:center;font-weight:800;font-size:19px;color:#fff}
+.wl b{font-size:17px;letter-spacing:-.02em}.wl small{display:block;color:var(--mut)}
+.wl .open{margin-left:auto;height:38px;padding:0 14px;border-radius:12px;background:var(--s2);display:flex;align-items:center;font-weight:700;font-size:13.5px}
+.inv{display:flex;align-items:center;gap:22px;margin-top:38px;padding:26px 30px;border-radius:34px 10px 34px 10px;background:var(--em);color:var(--emd)}
+.inv .pct{font-size:56px;font-weight:800;letter-spacing:-.05em;line-height:1}
+.inv h3{font-size:22px;letter-spacing:-.02em}.inv p{opacity:.8}
+.inv .btn{margin-left:auto;background:var(--emd);color:var(--em)}
+.bnav{display:none}
+@media(max-width:700px){
+ .links,.nav .ib.hs,.av{display:none}.nav .in{padding:0 16px;height:62px}.live{padding:12px 16px}main{padding:4px 16px 110px}
+ .hero{grid-template-columns:1fr}.garden{grid-template-columns:96px 1fr;gap:16px;padding:20px}.garden .pot{height:150px}.big{font-size:44px}.hi{font-size:16px}.acts .btn{flex:1;justify-content:center;height:44px;padding:0 10px}
+ .stats{grid-template-columns:repeat(3,1fr)}.st b{font-size:16px}
+ .offers{display:flex;overflow-x:auto;gap:12px;margin:0 -16px;padding:0 16px}.oc{flex:0 0 62%}
+ .walls{grid-template-columns:1fr}.sh h2{font-size:22px}.sh{margin:30px 0 12px}
+ .inv{flex-wrap:wrap;padding:22px}.inv .btn{margin-left:0}
+ .bnav{display:flex;position:fixed;left:12px;right:12px;bottom:12px;height:68px;border-radius:24px 8px 24px 8px;background:var(--s2);box-shadow:inset 0 0 0 1px var(--line2);justify-content:space-around;align-items:center;font-size:11.5px;font-weight:700;color:var(--mut)}
+ .bnav span{display:flex;flex-direction:column;align-items:center;gap:4px}.bnav span.on{color:var(--em)}
+}
+</style></head><body>
+<header class="nav"><div class="in"><a class="wm" id="wm"></a><nav class="links"><a class="on">Earn</a><a>Offers</a><a>Surveys</a><a>Cash out</a><a>Leaderboard</a><a>Invite</a></nav><div class="r"><span class="ib hs"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><span class="bal">$12.40<i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12h2"/></svg></i></span><span class="av">LM</span></div></div></header>
+<div class="live" id="live"></div>
+<main>
+ <section class="hero">
+  <div class="garden">
+   <div class="pot"><svg viewBox="0 0 200 230" width="100%" height="100%">
+    <path d="M100 222 C 98 170, 104 120, 100 40" stroke="#4cf0ae" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <g fill="#4cf0ae"><path d="M100 190 C 70 190 52 172 48 150 C 74 150 96 164 100 190Z"/><path d="M101 160 C 130 160 150 142 154 118 C 126 118 104 134 101 160Z"/><path d="M100 128 C 72 126 56 108 54 86 C 80 88 98 102 100 128Z"/><path d="M101 98 C 128 96 142 78 144 56 C 118 58 102 74 101 98Z" /></g>
+    <g fill="none" stroke="#4cf0ae" stroke-width="2.5" stroke-dasharray="5 6" opacity=".5"><path d="M100 66 C 76 64 64 48 62 30 C 84 32 98 46 100 66Z"/></g>
+    <rect x="62" y="210" width="76" height="14" rx="7" fill="#272c41"/>
+   </svg></div>
+   <div><div class="hi">Welcome back, Lex</div><div class="lab">Your balance</div><div class="big">$12.40</div><div class="grow">Your plant is fully grown · <b>ready to cash out</b></div><div class="acts"><a class="btn">Cash out</a><a class="btn sec">History</a></div></div>
+  </div>
+  <div class="side">
+   <div class="card"><h3>This month</h3><div class="stats"><div class="st"><small>Pending</small><b class="am">$6.50</b></div><div class="st"><small>Earned</small><b>$12.40</b></div><div class="st"><small>Referrals</small><b>$0.00</b></div></div></div>
+   <div class="card daily"><span class="sun"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><div><h3>Daily bonus</h3><p>3-day streak · keep it growing</p></div><a class="btn">Claim $0.05</a></div>
+  </div>
+ </section>
+ <div class="sh"><div><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M11.7 13.4C7.6 13.6 4.9 11.3 4.5 7c4.2-.3 7 2 7.2 6.4zM12.3 11.2c.3-4.5 3.2-7.1 7.4-7-.2 4.5-3.1 7-7.4 7z"/></svg>Fresh picks</h2><p>The biggest rewards growing right now.</p></div><a class="see">See all offers →</a></div>
+ <section class="offers" id="offers"></section>
+ <div class="sh"><div><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M11.7 13.4C7.6 13.6 4.9 11.3 4.5 7c4.2-.3 7 2 7.2 6.4zM12.3 11.2c.3-4.5 3.2-7.1 7.4-7-.2 4.5-3.1 7-7.4 7z"/></svg>Offer walls</h2><p>Each partner has its own full list.</p></div></div>
+ <section class="walls" id="walls"></section>
+ <section class="inv"><span class="pct">10%</span><div><h3>Plant a friend, earn forever</h3><p>You get 10% of everything your friends earn. Your code: <b>LEX134</b></p></div><a class="btn">Invite friends</a></section>
+</main>
+<nav class="bnav"><span class="on">● Earn</span><span>Offers</span><span>Cash out</span><span>Surveys</span><span>More</span></nav>
+<script src="common.js"></script><script>
+wm.innerHTML=LOGO(32)+'<span>Cash<b>mint</b></span>';
+live.innerHTML='<span class="tag">LIVE</span>'+LIVE.map(l=>`<span class="lv"><span class="d">${l[0].split(' ').map(x=>x[0]).join('')}</span><b>${l[0]}</b>${l[1]}<em>${l[2]}</em></span>`).join('');
+offers.innerHTML=OFFERS.slice(0,5).map(o=>`<div class="oc"><div class="img" style="background-image:url(${o[3]})"><span class="cat">${o[1]}</span></div><div class="bd"><div class="t">${o[0]}</div><div class="d">${o[4]}</div><div class="ft"><span class="rw">${o[2]}</span><span class="go">→</span></div></div></div>`).join('');
+walls.innerHTML=WALLS.map(w=>`<div class="wl"><span class="lg" style="background:${w[1]}">${w[2]}</span><div><b>${w[0]}</b><small>${w[3]}</small></div><span class="open">Open →</span></div>`).join('');
+</script></body></html>
