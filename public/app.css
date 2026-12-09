@@ -2026,3 +2026,13 @@ h1,h2,h3,.ph2 h1,.hero3 h1,.sucard h2,.balc .big,.cm2 .nm,.ibanner h3,.how3 b,.s
 .rtier .rtl .rtt{display:block}
 .rtier .rtl .rtt b{display:block;margin:0}
 .rtier .rtl .rtt small{display:block}
+
+/* Discord task */
+.dctask{display:flex;align-items:center;gap:16px;margin:0 0 26px;padding:16px 18px;border-radius:var(--leaf);background:var(--bg1);border:1px solid var(--line)}
+.dctask .dci{flex:none;width:48px;height:48px;border-radius:14px;background:#5865F2;color:#fff;display:grid;place-items:center}
+.dctask>div:not(.dcb){flex:1;min-width:0}
+.dctask b{display:block;font-size:16px;font-weight:800}
+.dctask b em{font-style:normal;color:var(--em);margin-left:6px}
+.dctask p{margin:3px 0 0;color:var(--mut);font-size:13.5px}
+.dctask .dcb{display:flex;gap:8px;flex:none}
+@media(max-width:700px){.dctask{flex-wrap:wrap}.dctask .dcb{width:100%}.dctask .dcb .btn{flex:1;justify-content:center}}

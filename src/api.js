@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10 };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '' };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -70,10 +70,11 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
+  try { await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_discord ON users(discord_id)').run(); } catch (e) {}
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub)').run();
   await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)').run();
   schemaReady = true;
@@ -321,7 +322,7 @@ async function reverse(db, source, extId) {
   return true;
 }
 
-const publicUser = (env, u) => ({ id: u.id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, linked: !!(u.linked_to && !u.link_ok && !u.trusted && !isAdmin(env, u)), admin: isAdmin(env, u) });
+const publicUser = (env, u) => ({ id: u.id, discord_done: !!u.discord_id, name: u.name, username: u.username || '', bio: u.bio || '', private: !!u.private, avatar: u.avatar_v || 0, pub: pubName(u), email: u.email, has_password: !!u.pass, google: !!u.google_sub, ref_code: u.ref_code, balance: u.balance, lifetime: u.lifetime, ref_earned: u.ref_earned, created_at: u.created_at, frozen: !!u.frozen, linked: !!(u.linked_to && !u.link_ok && !u.trusted && !isAdmin(env, u)), admin: isAdmin(env, u) });
 
 async function signupLimited(db, s, ip) {
   if (!ip || !(s.net_signups > 0)) return false;
@@ -421,6 +422,42 @@ async function createUser(db, s, { name, email, pass, salt, referrerId, ip, coun
 }
 
 /* ---------- Google sign-in (OAuth 2.0 / OpenID Connect) ---------- */
+// Discord task: the member connects Discord, we check they are in the server, and pay once per Discord account.
+const discordOn = (env, s) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && s.discord_guild_id && s.discord_reward_cents > 0);
+const dcCookie = (v, maxAge) => `cm_dc=${v}; Path=/api/discord; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+async function discordStart(env, db, req) {
+  const url = new URL(req.url), u = await currentUser(db, req), s = await settings(db);
+  if (!u) return redirectTo('/#login');
+  if (!discordOn(env, s)) return redirectTo('/#dc-off');
+  const state = rand(16);
+  const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, redirect_uri: url.origin + '/api/discord/callback', response_type: 'code', scope: 'identify guilds', state, prompt: 'none' });
+  return redirectTo('https://discord.com/oauth2/authorize?' + q, [dcCookie(state + '.' + u.id, 600)]);
+}
+async function discordCallback(env, db, req, ip, country) {
+  const url = new URL(req.url), clear = dcCookie('', 0), back = (c) => redirectTo('/#dc-' + c, [clear]);
+  const u = await currentUser(db, req), s = await settings(db);
+  if (!u) return redirectTo('/#login', [clear]);
+  if (!discordOn(env, s)) return back('off');
+  if (url.searchParams.get('error')) return back('cancel');
+  const [state, uid] = String(cookies(req).cm_dc || '').split('.');
+  if (!state || String(u.id) !== uid || !safeEq(state, url.searchParams.get('state') || '')) return back('expired');
+  if (await db.prepare("SELECT 1 FROM tx WHERE source = 'discord' AND user_id = ?").bind(u.id).first()) return back('done');
+  const r = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: url.searchParams.get('code') || '', client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, redirect_uri: url.origin + '/api/discord/callback', grant_type: 'authorization_code' }) });
+  const tok = await r.json().catch(() => ({}));
+  if (!r.ok || !tok.access_token) return back('error');
+  const h = { authorization: 'Bearer ' + tok.access_token };
+  const me = await (await fetch('https://discord.com/api/users/@me', { headers: h })).json().catch(() => ({}));
+  const gs = await (await fetch('https://discord.com/api/users/@me/guilds', { headers: h })).json().catch(() => []);
+  if (!me || !/^\d{5,25}$/.test(String(me.id || ''))) return back('error');
+  if (!Array.isArray(gs) || !gs.some((g) => String(g.id) === String(s.discord_guild_id))) return back('notin');
+  const other = await db.prepare('SELECT id FROM users WHERE discord_id = ? AND id != ?').bind(String(me.id), u.id).first();
+  if (other) { await riskEvent(db, u.id, 'discord', 'Discord account already used by #' + other.id); return back('used'); }
+  const g = await guard(env, db, s, req, u, ip, country, 'discord');
+  if (g) return back('blocked');
+  try { await db.prepare('UPDATE users SET discord_id = ? WHERE id = ?').bind(String(me.id), u.id).run(); } catch (e) { return back('used'); }
+  const c = await credit(db, s, { userId: u.id, kind: 'bonus', amount: s.discord_reward_cents, source: 'discord', extId: 'd:' + me.id, label: 'Joined the Cashmint Discord' });
+  return back(c.dup ? 'used' : 'ok');
+}
 const googleOn = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 const redirectTo = (loc, cookies = []) => { const h = new Headers({ location: loc, 'cache-control': 'no-store' }); cookies.forEach((c) => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
 const oauthCookie = (v, maxAge) => `cm_o=${v}; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
@@ -675,6 +712,8 @@ export async function onRequest({ request, env, params }) {
     if (path.startsWith('/postback/')) return await postback(env, db, request, path.split('/')[2] || '', ip);
     if (path === '/auth/google' && M === 'GET') return await googleStart(env, request);
     if (path === '/auth/google/callback' && M === 'GET') return await googleCallback(env, db, request, ip, country);
+    if (path === '/discord/start' && M === 'GET') return await discordStart(env, db, request);
+    if (path === '/discord/callback' && M === 'GET') return await discordCallback(env, db, request, ip, country);
 
     // Mutating calls must be JSON: blocks cross-site form posts.
     let body = {};
@@ -687,7 +726,7 @@ export async function onRequest({ request, env, params }) {
     /* public */
     if (path === '/config' && M === 'GET') {
       const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
-      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
+      return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), discord: s.discord_url || '', discord_task: discordOn(env, s) ? s.discord_reward_cents : 0, boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
       const a = await db.prepare('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? AND u.banned = 0').bind(+path.split('/')[2]).first();
@@ -1253,7 +1292,7 @@ export async function onRequest({ request, env, params }) {
         else await db.batch([db.prepare('DELETE FROM walls WHERE id = ?').bind(+id), db.prepare('DELETE FROM wall_logos WHERE wall_id = ?').bind(+id)]);
         return json({ ok: true });
       }
-      if (a === 'settings' && M === 'GET') return json({ settings: s, allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
+      if (a === 'settings' && M === 'GET') return json({ settings: s, discord_ready: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
       if (a === 'settings' && M === 'POST') {
         const stmts = [];
         for (const k of Object.keys(DEFAULTS)) {
@@ -1268,6 +1307,7 @@ export async function onRequest({ request, env, params }) {
           else if (k === 'ann_label') v = clip(String(v || '').trim(), 30);
           else if (k === 'ann_style') { v = String(v); if (!['mint', 'blue', 'gold', 'red', 'purple'].includes(v)) v = 'mint'; }
           else if (k === 'ann_link') { v = String(v || '').trim(); if (v && !/^(https:\/\/[^\s<>"']{3,300}|#[a-z0-9-]{1,40})$/i.test(v)) return fail('The announcement link must start with https:// or be a page like #offers.'); }
+          else if (k === 'discord_guild_id') { v = String(v || '').trim(); if (v && !/^\d{17,20}$/.test(v)) return fail('The Discord server ID is a long number (17 to 20 digits).'); }
           else if (k === 'discord_url') { v = String(v || '').trim(); if (v && !/^https:\/\/(discord\.gg|(www\.)?discord\.com\/invite)\/[A-Za-z0-9-]{2,40}\/?$/.test(v)) return fail('Use a Discord invite link like https://discord.gg/abc123.'); }
           else { v = Math.round(Number(v)); if (!Number.isFinite(v) || v < 0 || v > 1e7) return fail('Check the value for ' + k.replace(/_/g, ' ') + '.'); if (/^ref_pct/.test(k) && v > 50) return fail('Referral share can be at most 50%.'); }
           stmts.push(db.prepare('INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(k, String(v)));
