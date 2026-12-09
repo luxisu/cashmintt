@@ -2187,3 +2187,15 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 @keyframes farc2{0%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.65,.35,1)}18%{transform:translateY(-165px) translateZ(70px);animation-timing-function:cubic-bezier(.55,0,.9,.5)}31%{transform:translateY(-46px) translateZ(20px);animation-timing-function:cubic-bezier(.3,0,.7,1)}89%{transform:translateY(-16px) translateZ(6px);animation-timing-function:cubic-bezier(.6,0,1,.6)}93%{transform:translateY(0) translateZ(0);animation-timing-function:cubic-bezier(.2,.6,.35,1)}96.5%{transform:translateY(-9px)}100%{transform:translateY(0)}}
 @keyframes fflip2{0%{transform:rotateX(0);animation-timing-function:linear}18%{transform:rotateX(calc(var(--end)*.52))}31%{transform:rotateX(calc(var(--end)*.8));animation-timing-function:cubic-bezier(.15,.55,.25,1)}89%{transform:rotateX(calc(var(--end) - 62deg)) rotateY(4deg);animation-timing-function:cubic-bezier(.5,0,1,1)}93%{transform:rotateX(calc(var(--end) + 10deg)) rotateY(-3deg)}96.5%{transform:rotateX(calc(var(--end) - 5deg))}100%{transform:rotateX(var(--end)) rotateY(0)}}
 @keyframes fshd2{0%{transform:scale(1);opacity:.55}18%{transform:scale(.35);opacity:.12}31%{transform:scale(.8);opacity:.4}89%{transform:scale(.92);opacity:.5}93%{transform:scale(1);opacity:.62}96.5%{transform:scale(.88)}100%{transform:scale(1);opacity:.55}}
+
+/* coin flip beta button */
+.betab{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 8px;border-radius:var(--leafs);background:var(--em);color:#06281b;font-weight:800;font-size:14px;text-decoration:none;box-shadow:0 0 0 0 color-mix(in srgb,var(--em) 60%,transparent);animation:betap 2.4s ease-out infinite;white-space:nowrap}
+.betab .pep{flex:none;animation:betaspin 4s ease-in-out infinite}
+.betab em{font-style:normal;font-size:10px;letter-spacing:.06em;padding:2px 6px;border-radius:99px;background:#06281b;color:var(--em)}
+.betab:hover{filter:brightness(1.05)}
+@keyframes betap{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--em) 55%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes betaspin{0%,70%{transform:rotateY(0)}85%{transform:rotateY(180deg)}100%{transform:rotateY(360deg)}}
+.btag{font-size:8.5px;font-weight:800;letter-spacing:.05em;margin-left:4px;padding:1px 5px;border-radius:99px;background:var(--em);color:#06281b;vertical-align:4px}
+@media(max-width:700px){.betab{height:38px;padding:0 9px 0 7px;gap:6px}.betab .bt{display:none}}
+@media (prefers-reduced-motion:reduce){.betab,.betab .pep{animation:none}}
+@media(max-width:700px){.betab{position:relative;width:38px;padding:0;justify-content:center;flex:none}.betab em{position:absolute;top:-7px;right:-9px;font-size:8px;padding:1px 4px;border:1.5px solid var(--bg)}}
