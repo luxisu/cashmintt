@@ -50,7 +50,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '' };
+const DEFAULTS = { min_cashout: 500, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '' };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -423,14 +423,16 @@ async function createUser(db, s, { name, email, pass, salt, referrerId, ip, coun
 
 /* ---------- Google sign-in (OAuth 2.0 / OpenID Connect) ---------- */
 // Discord task: the member connects Discord, we check they are in the server, and pay once per Discord account.
-const discordOn = (env, s) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && s.discord_guild_id && s.discord_reward_cents > 0);
+// Discord app keys: Cloudflare Secrets win if set, otherwise the ones saved in Admin -> Settings.
+const dcCreds = (env, s) => ({ id: env.DISCORD_CLIENT_ID || s.discord_client_id || '', secret: env.DISCORD_CLIENT_SECRET || s.discord_client_secret || '' });
+const discordOn = (env, s) => { const c = dcCreds(env, s); return !!(c.id && c.secret && s.discord_guild_id && s.discord_reward_cents > 0); };
 const dcCookie = (v, maxAge) => `cm_dc=${v}; Path=/api/discord; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 async function discordStart(env, db, req) {
   const url = new URL(req.url), u = await currentUser(db, req), s = await settings(db);
   if (!u) return redirectTo('/#login');
   if (!discordOn(env, s)) return redirectTo('/#dc-off');
   const state = rand(16);
-  const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, redirect_uri: url.origin + '/api/discord/callback', response_type: 'code', scope: 'identify guilds', state, prompt: 'none' });
+  const q = new URLSearchParams({ client_id: dcCreds(env, s).id, redirect_uri: url.origin + '/api/discord/callback', response_type: 'code', scope: 'identify guilds', state, prompt: 'none' });
   return redirectTo('https://discord.com/oauth2/authorize?' + q, [dcCookie(state + '.' + u.id, 600)]);
 }
 async function discordCallback(env, db, req, ip, country) {
@@ -442,7 +444,7 @@ async function discordCallback(env, db, req, ip, country) {
   const [state, uid] = String(cookies(req).cm_dc || '').split('.');
   if (!state || String(u.id) !== uid || !safeEq(state, url.searchParams.get('state') || '')) return back('expired');
   if (await db.prepare("SELECT 1 FROM tx WHERE source = 'discord' AND user_id = ?").bind(u.id).first()) return back('done');
-  const r = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: url.searchParams.get('code') || '', client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, redirect_uri: url.origin + '/api/discord/callback', grant_type: 'authorization_code' }) });
+  const r = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: url.searchParams.get('code') || '', client_id: dcCreds(env, s).id, client_secret: dcCreds(env, s).secret, redirect_uri: url.origin + '/api/discord/callback', grant_type: 'authorization_code' }) });
   const tok = await r.json().catch(() => ({}));
   if (!r.ok || !tok.access_token) return back('error');
   const h = { authorization: 'Bearer ' + tok.access_token };
@@ -1292,7 +1294,7 @@ export async function onRequest({ request, env, params }) {
         else await db.batch([db.prepare('DELETE FROM walls WHERE id = ?').bind(+id), db.prepare('DELETE FROM wall_logos WHERE wall_id = ?').bind(+id)]);
         return json({ ok: true });
       }
-      if (a === 'settings' && M === 'GET') return json({ settings: s, discord_ready: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
+      if (a === 'settings' && M === 'GET') return json({ settings: { ...s, discord_client_secret: '' }, discord_secret_set: !!dcCreds(env, s).secret, discord_env: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), discord_ready: !!(dcCreds(env, s).id && dcCreds(env, s).secret), allMethods: Object.entries(METHODS).map(([id, m]) => ({ id, n: m.n })) });
       if (a === 'settings' && M === 'POST') {
         const stmts = [];
         for (const k of Object.keys(DEFAULTS)) {
@@ -1307,6 +1309,8 @@ export async function onRequest({ request, env, params }) {
           else if (k === 'ann_label') v = clip(String(v || '').trim(), 30);
           else if (k === 'ann_style') { v = String(v); if (!['mint', 'blue', 'gold', 'red', 'purple'].includes(v)) v = 'mint'; }
           else if (k === 'ann_link') { v = String(v || '').trim(); if (v && !/^(https:\/\/[^\s<>"']{3,300}|#[a-z0-9-]{1,40})$/i.test(v)) return fail('The announcement link must start with https:// or be a page like #offers.'); }
+          else if (k === 'discord_client_id') { v = String(v || '').trim(); if (v && !/^\d{17,20}$/.test(v)) return fail('The Discord Client ID is a long number (17 to 20 digits).'); }
+          else if (k === 'discord_client_secret') { v = String(v || '').trim(); if (!v) continue; if (v === '-') v = ''; else if (!/^[A-Za-z0-9_-]{20,80}$/.test(v)) return fail('That does not look like a Discord Client Secret. Copy it again from the OAuth2 page.'); }
           else if (k === 'discord_guild_id') { v = String(v || '').trim(); if (v && !/^\d{17,20}$/.test(v)) return fail('The Discord server ID is a long number (17 to 20 digits).'); }
           else if (k === 'discord_url') { v = String(v || '').trim(); if (v && !/^https:\/\/(discord\.gg|(www\.)?discord\.com\/invite)\/[A-Za-z0-9-]{2,40}\/?$/.test(v)) return fail('Use a Discord invite link like https://discord.gg/abc123.'); }
           else { v = Math.round(Number(v)); if (!Number.isFinite(v) || v < 0 || v > 1e7) return fail('Check the value for ' + k.replace(/_/g, ' ') + '.'); if (/^ref_pct/.test(k) && v > 50) return fail('Referral share can be at most 50%.'); }
