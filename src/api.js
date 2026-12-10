@@ -1473,8 +1473,8 @@ export async function onRequest({ request, env, params }) {
       }
       if (a === 'users' && M === 'GET') {
         const q = '%' + (new URL(request.url).searchParams.get('q') || '') + '%';
-        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at, last_seen, is_mod FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
-        for (const r of rows) { r.admin = isAdmin(env, r); r.mod = isMod(env, r); r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
+        const rows = (await db.prepare("SELECT id, email, name, balance, lifetime, ref_earned, banned, trusted, frozen, linked_to, link_ok, signup_ip, country, created_at, last_seen, is_mod, via_invite, referred_by FROM users WHERE email LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? ORDER BY id DESC LIMIT 100").bind(q, q, q.slice(1, -1)).all()).results || [];
+        for (const r of rows) { r.admin = isAdmin(env, r); r.mod = isMod(env, r); if (r.referred_by) { const rf = await db.prepare('SELECT name FROM users WHERE id = ?').bind(r.referred_by).first(); r.ref_name = rf ? rf.name : ''; } r.linked = (await linkedAccounts(db, r.id)).length; r.risk = (await db.prepare('SELECT COUNT(*) AS n FROM risk WHERE user_id = ? AND created_at > ?').bind(r.id, now() - 30 * DAY).first()).n; }
         return json({ rows });
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
