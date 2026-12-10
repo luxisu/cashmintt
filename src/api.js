@@ -9,6 +9,7 @@
 // Money is stored as whole cents (integers) everywhere.
 
 const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS invite_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, note TEXT, status TEXT NOT NULL DEFAULT 'requested', code TEXT, created_at INTEGER NOT NULL, updated_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS flips(id INTEGER PRIMARY KEY AUTOINCREMENT, creator_id INTEGER NOT NULL, opponent_id INTEGER, bot INTEGER NOT NULL DEFAULT 0, amount INTEGER NOT NULL, side TEXT NOT NULL, status TEXT NOT NULL, seed TEXT NOT NULL, seed_hash TEXT NOT NULL, result TEXT, winner_id INTEGER, fee INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, done_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, note TEXT, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass TEXT NOT NULL, salt TEXT NOT NULL, ref_code TEXT UNIQUE NOT NULL, referred_by INTEGER, balance INTEGER NOT NULL DEFAULT 0, lifetime INTEGER NOT NULL DEFAULT 0, ref_earned INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, signup_ip TEXT, last_ip TEXT, country TEXT, created_at INTEGER NOT NULL)`,
@@ -72,7 +73,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN release_access INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['invites ADD COLUMN owner_id INTEGER', 'users ADD COLUMN release_access INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -429,16 +430,14 @@ async function inviteFor(env, db, s, code, email) {
   if (inv) {
     if (!inv.active) return { ok: false, error: 'That invite code is no longer active.' };
     if (inv.uses >= inv.max_uses) return { ok: false, error: 'That invite code has been used up.' };
-    return { ok: true, invite: code };
+    return { ok: true, invite: code, referrerId: inv.owner_id || null };
   }
   const r = await referrerByCode(db, code);
   if (!r) return { ok: false, error: 'That invite code does not exist.' };
   const m = await db.prepare('SELECT email, banned, is_mod FROM users WHERE id = ?').bind(r.id).first();
   if (!m || m.banned) return { ok: false, error: 'That invite code is no longer active.' };
-  if (!isAdmin(env, m)) {
-    const used = (await db.prepare("SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND via_invite = 'member'").bind(r.id).first()).n;
-    if (used >= s.member_invites) return { ok: false, error: 'This member has used all their invites. Ask someone else for one.' };
-  }
+  // Members can't let people in with their referral link; they request an invite code that the owner approves.
+  if (!isAdmin(env, m)) return { ok: false, error: 'Referral links don\'t work while Cashmint is invite-only. Ask your friend to request an invite code for you.' };
   return { ok: true, referrerId: r.id, member: true };
 }
 async function useInvite(db, userId, inv) {
@@ -1198,6 +1197,24 @@ export async function onRequest({ request, env, params }) {
       const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, note, tx_hash, created_at, updated_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 50').bind(u.id).all()).results || [];
       return json({ tx, cashouts });
     }
+    if (path === '/invites' && M === 'GET') {
+      const rows = (await db.prepare('SELECT r.id, r.note, r.status, r.code, r.created_at, i.uses, i.max_uses, i.active FROM invite_requests r LEFT JOIN invites i ON i.code = r.code WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 20').bind(u.id).all()).results || [];
+      const open = rows.filter((r) => r.status === 'requested' || (r.status === 'approved' && r.active && r.uses < r.max_uses)).length;
+      return json({ invite_only: !!s.invite_only, limit: s.member_invites, open, rows });
+    }
+    if (path === '/invites/request' && M === 'POST') {
+      if (!s.invite_only) return fail('Sign-ups are open right now, so you can share your referral link instead.');
+      if (u.frozen) return fail('Your account is under a quick security check. Contact support.', 403);
+      const note = clip(String(body.note || '').replace(/\s+/g, ' '), 140);
+      if (note.length < 2) return fail('Tell us who you\'re inviting, like their first name or how you know them.');
+      const rows = (await db.prepare('SELECT r.status, i.uses, i.max_uses, i.active FROM invite_requests r LEFT JOIN invites i ON i.code = r.code WHERE r.user_id = ?').bind(u.id).all()).results || [];
+      const open = rows.filter((r) => r.status === 'requested' || (r.status === 'approved' && r.active && r.uses < r.max_uses)).length;
+      if (s.member_invites <= 0) return fail('Invite requests are closed right now.');
+      if (open >= s.member_invites) return fail('You have ' + open + ' invite' + (open === 1 ? '' : 's') + ' waiting or unused. Once one is used, you can request another.');
+      if ((await db.prepare("SELECT COUNT(*) AS n FROM invite_requests WHERE user_id = ? AND created_at > ?").bind(u.id, now() - DAY).first()).n >= 5) return fail('You\'ve sent a lot of requests today. Try again tomorrow.');
+      await db.prepare('INSERT INTO invite_requests(user_id, note, created_at) VALUES(?,?,?)').bind(u.id, note, now()).run();
+      return json({ ok: true });
+    }
     if (path === '/referrals' && M === 'GET') {
       const list = (await db.prepare("SELECT u.id, u.name, u.username, u.avatar_v, u.created_at, COALESCE((SELECT SUM(r.amount) FROM tx r JOIN tx o ON r.ext_id = 'tx:' || o.id WHERE r.source = 'ref' AND r.status = 'approved' AND o.user_id = u.id), 0) AS earned FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC LIMIT 100").bind(u.id).all()).results || [];
       const vol = await refVolume(db, u.id);
@@ -1348,6 +1365,7 @@ export async function onRequest({ request, env, params }) {
           queueSum: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status IN ('requested','approved')"),
           paid: await q("SELECT COALESCE(SUM(amount),0) AS n FROM cashouts WHERE status = 'paid'"),
           earned30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'approved' AND created_at > ?", now() - 30 * DAY),
+          inviteReq: await q("SELECT COUNT(*) AS n FROM invite_requests WHERE status = 'requested'"),
           pendingSum: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'pending'"),
           pendingN: await q("SELECT COUNT(*) AS n FROM tx WHERE kind = 'offer' AND status = 'pending'"),
           cb30: await q("SELECT COALESCE(SUM(amount),0) AS n FROM tx WHERE kind = 'offer' AND status = 'reversed' AND created_at > ?", now() - 30 * DAY),
@@ -1407,6 +1425,25 @@ export async function onRequest({ request, env, params }) {
         }
         const today = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').bind(now() - DAY).first()).n;
         return json({ rows, today, window_min: ONLINE_MS / 6e4 });
+      }
+      if (a === 'invite-requests' && M === 'GET') {
+        const rows = (await db.prepare("SELECT r.*, u.name, u.email FROM invite_requests r JOIN users u ON u.id = r.user_id ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.id DESC LIMIT 60").all()).results || [];
+        return json({ rows });
+      }
+      if (/^invite-requests\/\d+$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1], r = await db.prepare("SELECT * FROM invite_requests WHERE id = ? AND status = 'requested'").bind(id).first();
+        if (!r) return fail('This request was already handled.');
+        if (body.action === 'deny') {
+          await db.prepare("UPDATE invite_requests SET status = 'denied', updated_at = ? WHERE id = ?").bind(now(), id).run();
+          await notify(db, r.user_id, 'invite', 'Invite request declined', 'Your invite request' + (r.note ? ' for ' + r.note : '') + ' wasn\'t approved this time.');
+          return json({ ok: true });
+        }
+        let code;
+        for (let k = 0; k < 6; k++) { code = 'MINT' + rand(3).toUpperCase(); if (!(await db.prepare('SELECT 1 FROM invites WHERE code = ?').bind(code).first()) && !(await referrerByCode(db, code))) break; }
+        await db.prepare('INSERT INTO invites(code, max_uses, note, owner_id, created_at) VALUES(?,?,?,?,?)').bind(code, 1, clip('For ' + (r.note || 'a friend'), 60), r.user_id, now()).run();
+        await db.prepare("UPDATE invite_requests SET status = 'approved', code = ?, updated_at = ? WHERE id = ?").bind(code, now(), id).run();
+        await notify(db, r.user_id, 'invite', 'Invite approved: ' + code, 'Send your friend the code ' + code + ' or the link on your Invite page. It works once.');
+        return json({ ok: true, code });
       }
       if (a === 'invites' && M === 'GET') {
         const rows = (await db.prepare('SELECT * FROM invites ORDER BY created_at DESC LIMIT 100').all()).results || [];

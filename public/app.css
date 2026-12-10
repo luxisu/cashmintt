@@ -2269,3 +2269,17 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .wlock-adm{outline:1px dashed var(--line2);outline-offset:-1px}
 .relacc{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%;padding:6px 0}
 .relacc>span{font-weight:600;font-size:14px}
+
+/* invite requests */
+.invreq{padding:18px;margin-bottom:18px;border-color:var(--em)}
+.invreqh{display:flex;gap:12px;align-items:flex-start}
+.invreqh>svg{color:var(--em);flex:none;margin-top:2px}
+.invreqh b{font-size:16px}.invreqh p{margin:3px 0 0;color:var(--mut);font-size:13.5px}
+.invreqf{margin-top:14px;gap:8px;flex-wrap:nowrap}
+.invreqf input{flex:1;min-width:0}
+.invlist{margin-top:12px;border-top:1px solid var(--line)}
+.invrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.invrow>div{flex:1;min-width:160px}
+.invrow b{display:block;font-size:14px}.invrow small{color:var(--mut);font-size:12.5px}
+.invrow code{font-weight:800;letter-spacing:.04em;background:var(--bg2);padding:4px 8px;border-radius:8px}
+@media(max-width:520px){.invreqf{flex-wrap:wrap}.invreqf .btn{width:100%}}
