@@ -53,7 +53,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS avatars(user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
-const DEFAULTS = { min_cashout: 100, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, release_on: 1, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0, invite_only: 1, member_invites: 3, flip_on: 0, flip_bot: 1, flip_min: 10, flip_max: 500, flip_fee_pct: 0, flip_bot_cap: 5000, flip_fake_pct: 60 };
+const DEFAULTS = { min_cashout: 100, ref_pct: 10, daily_bonus: 0, signup_bonus: 0, ref_signup_bonus: 0, hold_hours: 0, max_signups_per_ip: 3, min_account_hours: 24, max_cashouts_day: 2, block_shared_payout: 1, block_disposable: 1, methods: 'paypal,btc,ltc,eth,usdt,amazon', discord_url: '', lb_prize_1: 0, lb_prize_2: 0, lb_prize_3: 0, ann_on: 0, ann_title: '', ann_text: '', ann_link: '', ann_label: '', ann_style: 'mint', ann_public: 0, ann_v: 0, block_vpn: 1, lock_country: 1, one_per_device: 1, auto_freeze: 1, fast_earn_cents: 5000, auto_detect: 1, detect_tol_pct: 10, payout_from_eth: '', payout_from_sol: '', sol_rpc_url: '', net_signups: 1, net_window_days: 30, block_alts: 1, release_budget_cents: 20000, release_on: 1, ref_pct1: 5, ref_at2: 50000, ref_pct2: 7, ref_at3: 100000, ref_pct3: 10, discord_reward_cents: 50, discord_guild_id: '', discord_client_id: '', discord_client_secret: '', payout_webhook: '', offers_webhook: '', offers_min_cents: 0, invite_only: 1, member_invites: 3, flip_on: 1, flip_bot: 1, flip_min: 10, flip_max: 500, flip_fee_pct: 0, flip_bot_cap: 5000, flip_fake_pct: 60 };
 // Throwaway inbox services. Sign-ups from these are refused when block_disposable is on.
 const DISPOSABLE = new Set('10minutemail.com 10minutemail.net 20minutemail.com 33mail.com anonaddy.me burnermail.io byom.de cock.li deadaddress.com discard.email dispostable.com dropmail.me email-fake.com emailondeck.com emailtemp.org fakeinbox.com fakemail.net getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.info guerrillamail.net guerrillamail.org guerrillamailblock.com harakirimail.com inboxbear.com incognitomail.org jetable.org mail.tm mail-temp.com mailcatch.com maildrop.cc mailinator.com mailinator.net mailnesia.com mailpoof.com mintemail.com moakt.com mohmal.com mvrht.com mytemp.email nada.email nowmymail.com sharklasers.com spam4.me spambox.us spamgourmet.com temp-mail.io temp-mail.org tempail.com tempinbox.com tempmail.com tempmail.dev tempmail.net tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de trashmail.net tmail.ws tmpmail.net tmpmail.org yopmail.com yopmail.fr yopmail.net emailnax.com minuteinbox.com fexbox.org linshiyouxiang.net'.split(' '));
 const disposable = (email) => { const d = email.split('@')[1] || ''; return DISPOSABLE.has(d) || [...DISPOSABLE].some((x) => d.endsWith('.' + x)); };
@@ -81,6 +81,11 @@ async function ensureSchema(db) {
     if (!(await db.prepare("SELECT 1 FROM settings WHERE k = 'fix_dec26'").first())) {
       const up = 'INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v';
       await db.batch([db.prepare(up).bind('min_cashout', '100'), db.prepare(up).bind('flip_on', '0'), db.prepare(up).bind('fix_dec26', '1')]);
+    }
+    // Coin flip reopened at the owner's request (Dec 10, 2026). Runs once.
+    if (!(await db.prepare("SELECT 1 FROM settings WHERE k = 'fix_dec26b'").first())) {
+      const up = 'INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v';
+      await db.batch([db.prepare(up).bind('flip_on', '1'), db.prepare(up).bind('fix_dec26b', '1')]);
     }
   } catch (e) {}
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -915,7 +920,10 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/stats' && M === 'GET') {
       const r = await db.prepare("SELECT COALESCE(SUM(amount),0) AS t, COUNT(*) AS n FROM cashouts WHERE status = 'paid'").first();
-      return new Response(JSON.stringify({ paid_total: r.t || 0, paid_n: r.n || 0 }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      const d0 = new Date(), ms0 = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1);
+      // Everything members earned this calendar month (UTC): offers, referral commissions and bonuses, confirmed or still pending.
+      const e = await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS t, COALESCE(SUM(CASE WHEN t.status = 'pending' THEN t.amount ELSE 0 END),0) AS p FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind IN ('offer','referral','bonus') AND t.status IN ('approved','pending') AND t.amount > 0 AND t.created_at >= ? AND u.banned = 0").bind(ms0).first();
+      return new Response(JSON.stringify({ paid_total: r.t || 0, paid_n: r.n || 0, earned_month: e.t || 0, earned_month_pending: e.p || 0 }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     if (path === '/live' && M === 'GET') {
       const rows = (await db.prepare("SELECT t.amount, t.kind, t.label, t.status, t.created_at, t.source, t.offer_ref, u.id AS uid, u.name, u.username, u.avatar_v FROM tx t JOIN users u ON u.id = t.user_id WHERE t.status IN ('approved','pending') AND t.kind IN ('offer','referral') AND u.banned = 0 ORDER BY t.id DESC LIMIT 20").all()).results || [];

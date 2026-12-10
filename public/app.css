@@ -2297,3 +2297,7 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .seo{max-width:760px;margin:0 auto;padding:48px max(5vw,16px);color:#c9cfdd;font:16px/1.6 'DM Sans',system-ui,sans-serif;opacity:0;animation:seoin .3s 2s forwards}
 .seo h1{color:#fff;font-size:36px;line-height:1.1}.seo h2{color:#fff;font-size:20px;margin-top:28px}.seo a{color:#4bf0b0}
 @keyframes seoin{to{opacity:1}}
+/* landing stats: earned this month + paid out */
+.lp-paid .lp-div{width:1px;align-self:stretch;background:var(--line);margin:2px 2px}
+.lp-paid .lp-pend{display:block;font-style:normal;font-size:12px;font-weight:600;color:#f5c451;margin-top:1px}
+@media(max-width:560px){.lp-paid{flex-wrap:wrap;gap:12px}.lp-paid .lp-pi{display:none}.lp-paid b{font-size:22px}.lp-paid .lp-live{margin-left:auto}}
