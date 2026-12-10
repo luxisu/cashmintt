@@ -920,9 +920,8 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/stats' && M === 'GET') {
       const r = await db.prepare("SELECT COALESCE(SUM(amount),0) AS t, COUNT(*) AS n FROM cashouts WHERE status = 'paid'").first();
-      const d0 = new Date(), ms0 = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1);
-      // Everything members earned this calendar month (UTC): offers, referral commissions and bonuses, confirmed or still pending.
-      const e = await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS t, COALESCE(SUM(CASE WHEN t.status = 'pending' THEN t.amount ELSE 0 END),0) AS p FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind IN ('offer','referral','bonus') AND t.status IN ('approved','pending') AND t.amount > 0 AND t.created_at >= ? AND u.banned = 0").bind(ms0).first();
+      // Everything members have ever earned: offers, referral commissions and bonuses, confirmed or still pending.
+      const e = await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS t, COALESCE(SUM(CASE WHEN t.status = 'pending' THEN t.amount ELSE 0 END),0) AS p FROM tx t JOIN users u ON u.id = t.user_id WHERE t.kind IN ('offer','referral','bonus') AND t.status IN ('approved','pending') AND t.amount > 0 AND u.banned = 0").first();
       return new Response(JSON.stringify({ paid_total: r.t || 0, paid_n: r.n || 0, earned_month: e.t || 0, earned_month_pending: e.p || 0 }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     if (path === '/live' && M === 'GET') {
