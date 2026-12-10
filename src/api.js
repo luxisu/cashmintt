@@ -72,7 +72,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['users ADD COLUMN release_access INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -614,11 +614,17 @@ async function postback(env, db, req, slug, ip) {
 /* ---------- monthly early release budget per member ---------- */
 const monthStartUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 const monthEndUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+// Early release access: 1 = always allowed (even when turned off for everyone), -1 = never, 0 = follows the site setting.
+async function releaseAllowed(db, s, userId) {
+  const r = await db.prepare('SELECT release_access FROM users WHERE id = ?').bind(userId).first();
+  const a = (r && r.release_access) || 0;
+  return a === 1 || (a === 0 && !!s.release_on);
+}
 async function releaseUsage(db, s, userId) {
   const used = (await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS n FROM release_requests r JOIN tx t ON t.id = r.tx_id WHERE r.user_id = ? AND r.status = 'approved' AND r.updated_at >= ?").bind(userId, monthStartUTC()).first()).n;
   const pending = (await db.prepare("SELECT COALESCE(SUM(t.amount),0) AS n FROM release_requests r JOIN tx t ON t.id = r.tx_id WHERE r.user_id = ? AND r.status = 'requested'").bind(userId).first()).n;
   const budget = s.release_budget_cents;
-  return { on: !!s.release_on, budget, used, pending, left: budget > 0 ? Math.max(0, budget - used - pending) : null, resets_at: monthEndUTC() };
+  return { on: await releaseAllowed(db, s, userId), budget, used, pending, left: budget > 0 ? Math.max(0, budget - used - pending) : null, resets_at: monthEndUTC() };
 }
 const resetDay = () => new Date(monthEndUTC()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -1108,7 +1114,7 @@ export async function onRequest({ request, env, params }) {
       return json({ ok: true });
     }
     if (path === '/release' && M === 'POST') {
-      if (!s.release_on) return fail('Early release requests are paused right now. Your reward will be added when its hold ends.');
+      if (!(await releaseAllowed(db, s, u.id))) return fail('Early release requests are paused right now. Your reward will be added when its hold ends.');
       const txId = Math.round(Number(body.tx_id)), note = clip(String(body.note || '').replace(/\s+/g, ' '), 500);
       const imgs = [].concat(body.images || []).slice(0, 4);
       const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND user_id = ? AND status = 'pending' AND kind != 'cashout'").bind(txId, u.id).first();
@@ -1473,7 +1479,7 @@ export async function onRequest({ request, env, params }) {
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, is_mod, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, via_invite, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, is_mod, release_access, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, via_invite, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -1526,6 +1532,10 @@ export async function onRequest({ request, env, params }) {
           const f = body.action === 'freeze';
           await db.prepare('UPDATE users SET frozen = ?, frozen_note = ? WHERE id = ?').bind(f ? 1 : 0, f ? clip(body.note, 200) : '', id).run();
           await notify(db, id, f ? 'frozen' : 'unfrozen', f ? 'Your withdrawals are frozen' : 'Your withdrawals are back on', f ? 'We\'re doing a quick security check. Contact support and we\'ll get you sorted.' : 'The security check is done. You can cash out again.');
+          return json({ ok: true });
+        }
+        if (['relallow', 'relblock', 'reldefault'].includes(body.action)) {
+          await db.prepare('UPDATE users SET release_access = ? WHERE id = ?').bind(body.action === 'relallow' ? 1 : body.action === 'relblock' ? -1 : 0, id).run();
           return json({ ok: true });
         }
         if (body.action === 'trust' || body.action === 'untrust') {

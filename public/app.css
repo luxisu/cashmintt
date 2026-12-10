@@ -2267,3 +2267,5 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .wlock .wtx b{color:var(--mut)}
 .wsoon{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:12px;background:var(--bg2);border:1px dashed var(--line2);color:var(--mut);font-weight:700;font-size:13px;white-space:nowrap}
 .wlock-adm{outline:1px dashed var(--line2);outline-offset:-1px}
+.relacc{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%;padding:6px 0}
+.relacc>span{font-weight:600;font-size:14px}
