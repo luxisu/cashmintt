@@ -1470,7 +1470,7 @@ export async function onRequest({ request, env, params }) {
       }
       if (/^users\/\d+$/.test(a) && M === 'GET') {
         const id = +a.split('/')[1];
-        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, is_mod, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
+        const user = await db.prepare('SELECT id, email, name, username, bio, avatar_v, is_mod, balance, lifetime, ref_earned, banned, trusted, frozen, frozen_note, linked_to, link_ok, signup_ip, country, created_at, referred_by, via_invite, google_sub IS NOT NULL AS google FROM users WHERE id = ?').bind(id).first();
         if (!user) return fail('Member not found', 404);
         const logins = (await db.prepare('SELECT ip, device, country, ua, kind, created_at FROM logins WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results || [];
         const cashouts = (await db.prepare('SELECT id, method, dest, amount, status, created_at, ip, country FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(id).all()).results || [];
@@ -1481,6 +1481,7 @@ export async function onRequest({ request, env, params }) {
           d.shared_fp = (await db.prepare('SELECT DISTINCT u.id, u.name FROM logins l JOIN users u ON u.id = l.user_id WHERE l.fp = ? AND l.user_id != ? LIMIT 10').bind(d.fp, id).all()).results || [];
           d.shared_dev = d.device ? (await db.prepare('SELECT DISTINCT u.id, u.name FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ? AND l.user_id != ? LIMIT 10').bind(d.device, id).all()).results || [] : [];
         }
+        if (user.referred_by) { const rf = await db.prepare('SELECT id, name FROM users WHERE id = ?').bind(user.referred_by).first(); user.referrer = rf ? { id: rf.id, name: rf.name } : null; }
         return json({ user, linked: await linkedAccounts(db, id), logins, cashouts, risk, devices });
       }
       if (/^users\/\d+$/.test(a) && M === 'POST') {
