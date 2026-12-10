@@ -2251,3 +2251,19 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .tb2 .in{gap:10px}
 .betab.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--em);animation:none}
 @media(min-width:1081px) and (max-width:1220px){.betab .bt{display:none}.betab{padding:0 10px 0 8px}.tnav a,.tnav button{padding:0 10px}}
+
+/* NEW tag on walls */
+.newt{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:99px;background:#ff4d6d;color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.06em;vertical-align:1px}
+.pt4.gw{position:relative}
+.wnew{position:absolute;top:10px;right:10px;z-index:2;box-shadow:0 2px 8px rgba(255,77,109,.45);animation:newp 2.2s ease-in-out infinite}
+@keyframes newp{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.wnew{animation:none}}
+.wnew{top:-8px;right:16px}
+.pt4.gw{overflow:visible}
+
+/* locked walls: coming soon */
+.wlock{cursor:default;opacity:.8}
+.wlock .wlogo,.wlock .mk{filter:grayscale(1) brightness(.75)}
+.wlock .wtx b{color:var(--mut)}
+.wsoon{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:12px;background:var(--bg2);border:1px dashed var(--line2);color:var(--mut);font-weight:700;font-size:13px;white-space:nowrap}
+.wlock-adm{outline:1px dashed var(--line2);outline-offset:-1px}

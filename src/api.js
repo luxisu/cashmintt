@@ -72,7 +72,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS logins_fp ON logins(fp)').run(); } catch (e) {}
@@ -888,7 +888,7 @@ export async function onRequest({ request, env, params }) {
 
     /* public */
     if (path === '/config' && M === 'GET') {
-      const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v FROM walls WHERE enabled = 1 ORDER BY sort, id').all()).results || [];
+      const walls = (await db.prepare('SELECT id, slug, name, kind, color, logo_v, is_new, locked FROM walls WHERE enabled = 1 ORDER BY locked, sort, id').all()).results || [];
       return json({ hold_hours: s.hold_hours, google: googleOn(env), turnstile: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : '', min_cashout: s.min_cashout, ref_pct: +s.ref_pct1 || 0, ref_tiers: refTiers(s), daily_bonus: s.daily_bonus, signup_bonus: s.signup_bonus, ref_signup_bonus: s.ref_signup_bonus, methods: methodList(s), invite_only: !!s.invite_only, member_invites: s.member_invites, flip_on: !!s.flip_on, discord: s.discord_url || '', discord_task: discordOn(env, s) ? s.discord_reward_cents : 0, boosts: (await activeBoosts(db)).map((b) => ({ wall: b.wall, pct: b.pct, ends_at: b.ends_at, partner: !!b.label_only && !b.hide_src })), ann: s.ann_on && (s.ann_title || s.ann_text) ? { title: s.ann_title, text: s.ann_text, link: s.ann_link, label: s.ann_label, style: s.ann_style, pub: !!s.ann_public, v: s.ann_v } : null, walls });
     }
     if (/^\/avatar\/\d+$/.test(path) && M === 'GET') {
@@ -1049,7 +1049,7 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === '/offers' && M === 'GET') {
       const BOOSTS = await activeBoosts(db);
-      const walls = (await db.prepare("SELECT * FROM walls WHERE enabled = 1 AND feed_url != '' ORDER BY sort, id").all()).results || [];
+      const walls = (await db.prepare("SELECT * FROM walls WHERE enabled = 1 AND locked = 0 AND feed_url != '' ORDER BY sort, id").all()).results || [];
       const cc = String(country || '').toUpperCase(), region = request.cf && request.cf.regionCode ? cc + '-' + String(request.cf.regionCode).toUpperCase() : '';
       const dev = deviceFromUA(request.headers.get('user-agent') || ''), out = [];
       for (const w of walls) {
@@ -1068,7 +1068,7 @@ export async function onRequest({ request, env, params }) {
     }
     if (/^\/go\/[a-z0-9-]+\/[A-Za-z0-9_.-]{1,80}$/.test(path) && M === 'GET') {
       const [, , slug, id] = path.split('/');
-      const w = await db.prepare("SELECT * FROM walls WHERE slug = ? AND enabled = 1 AND feed_url != ''").bind(slug).first();
+      const w = await db.prepare("SELECT * FROM walls WHERE slug = ? AND enabled = 1 AND locked = 0 AND feed_url != ''").bind(slug).first();
       if (!w) return fail('This offer is no longer available.', 404);
       const o = (await feedFor(db, w)).offers.find((x) => x.id === id);
       if (!o || jparse(w.feed_hidden, []).includes(id) || jparse(w.feed_hidden_cats, []).includes(o.cat)) return redirectTo('/#offers');
@@ -1177,8 +1177,9 @@ export async function onRequest({ request, env, params }) {
       return json({ ok: true, amount: s.daily_bonus });
     }
     if (path.startsWith('/wall/') && M === 'GET') {
-      const w = await db.prepare('SELECT name, url, kind, color FROM walls WHERE slug = ? AND enabled = 1').bind(path.split('/')[2] || '').first();
+      const w = await db.prepare('SELECT name, url, kind, color, locked FROM walls WHERE slug = ? AND enabled = 1').bind(path.split('/')[2] || '').first();
       if (!w) return fail('This offer wall is not available.', 404);
+      if (w.locked && !isAdmin(env, u)) return fail(w.name + ' is coming soon.', 403);
       { const g = await guard(env, db, s, request, u, ip, country, 'wall'); if (g) return fail(g, 403); }
       await db.prepare('INSERT INTO clicks(user_id, wall, offer_id, created_at) VALUES(?,?,?,?)').bind(u.id, path.split('/')[2], '*', now()).run();
       const src = w.url.replaceAll('{uid}', encodeURIComponent(u.id)).replaceAll('{user_id}', encodeURIComponent(u.id));
@@ -1564,11 +1565,15 @@ export async function onRequest({ request, env, params }) {
         if (body.id) {
           await db.prepare('UPDATE walls SET name = ?, url = ?, kind = ?, color = ?, usd_per_unit = ?, enabled = ?, sort = ?, ips = ? WHERE id = ?').bind(name, url, kind, color, rate, body.enabled ? 1 : 0, Number(body.sort) || 0, ips, body.id).run();
           if (signNew || signClear) await db.prepare('UPDATE walls SET sign_secret = ? WHERE id = ?').bind(signClear ? '' : signNew, body.id).run();
+          if (body.is_new !== undefined) await db.prepare('UPDATE walls SET is_new = ? WHERE id = ?').bind(body.is_new ? 1 : 0, body.id).run();
+          if (body.locked !== undefined) await db.prepare('UPDATE walls SET locked = ? WHERE id = ?').bind(body.locked ? 1 : 0, body.id).run();
           if (body.feed_url !== undefined) { await db.prepare('UPDATE walls SET feed_url = ? WHERE id = ?').bind(feedUrl, body.id).run(); await db.prepare('DELETE FROM feed_cache WHERE wall_id = ?').bind(body.id).run(); }
         } else {
           let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wall';
           if (await db.prepare('SELECT 1 FROM walls WHERE slug = ?').bind(slug).first()) slug += '-' + rand(2);
           await db.prepare('INSERT INTO walls(slug, name, kind, url, color, usd_per_unit, secret, enabled, sort, created_at, ips, sign_secret, feed_url) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?)').bind(slug, name, kind, url, color, rate, rand(16), Number(body.sort) || 0, now(), ips, signNew, feedUrl).run();
+          if (body.is_new) await db.prepare('UPDATE walls SET is_new = 1 WHERE slug = ?').bind(slug).run();
+          if (body.locked) await db.prepare('UPDATE walls SET locked = 1 WHERE slug = ?').bind(slug).run();
         }
         return json({ ok: true });
       }
