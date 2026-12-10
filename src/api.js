@@ -1180,6 +1180,7 @@ export async function onRequest({ request, env, params }) {
       const w = await db.prepare('SELECT name, url, kind, color, locked FROM walls WHERE slug = ? AND enabled = 1').bind(path.split('/')[2] || '').first();
       if (!w) return fail('This offer wall is not available.', 404);
       if (w.locked && !isAdmin(env, u)) return fail(w.name + ' is coming soon.', 403);
+      if (!w.url) return fail(w.name + ' is a placeholder. Add its wall link in Admin first.', 404);
       { const g = await guard(env, db, s, request, u, ip, country, 'wall'); if (g) return fail(g, 403); }
       await db.prepare('INSERT INTO clicks(user_id, wall, offer_id, created_at) VALUES(?,?,?,?)').bind(u.id, path.split('/')[2], '*', now()).run();
       const src = w.url.replaceAll('{uid}', encodeURIComponent(u.id)).replaceAll('{user_id}', encodeURIComponent(u.id));
@@ -1552,10 +1553,14 @@ export async function onRequest({ request, env, params }) {
         let url = clip(body.url, 600).trim().replace(/^http:\/\//i, 'https://');
         url = url.replace(/\{\s*(user_?id|userid|uid|sub_?id|subid|player_?id|external_?id|USER_?ID|USERID|UID|SUB_?ID|SUBID)\s*\}|\[\s*(user_?id|userid|uid|sub_?id|subid|USER_?ID|USERID|UID|SUB_?ID|SUBID)\s*\]|%(user_?id|userid|uid|subid|USER_?ID|USERID|UID|SUBID)%|\$\{?(user_?id|uid|USER_?ID|UID)\}?|\{\{\s*(user_?id|uid|USER_?ID|UID)\s*\}\}|YOUR_?USER_?ID|USER_?ID_?HERE/g, '{uid}');
         const color = /^#[0-9a-fA-F]{6}$/.test(body.color || '') ? body.color : '#3d5cff';
-        const rate = Number(body.usd_per_unit);
+        let rate = Number(body.usd_per_unit);
+        if (body.locked && !clip(body.url, 600).trim() && !(rate > 0)) rate = 0.001;
         if (name.length < 2) return fail('Give the wall a name.');
-        if (!/^https:\/\/[^\s]+$/.test(url)) return fail('The wall link must start with https://');
-        if (!url.includes('{uid}')) return fail('Put {uid} in the wall link where the member\'s ID goes, e.g. https://wall.com/?app=123&user_id={uid}. Your wall\'s dashboard shows the link with its own placeholder like [USER_ID]; that works too.');
+        // A locked wall with no link is a placeholder: it only shows as "Coming soon".
+        const placeholder = !!body.locked && !url;
+        if (!placeholder && body.id && !url) { const cur = await db.prepare('SELECT url FROM walls WHERE id = ?').bind(body.id).first(); if (cur && !cur.url) return fail('Add the wall link before unlocking this placeholder.'); }
+        if (!placeholder && !/^https:\/\/[^\s]+$/.test(url)) return fail('The wall link must start with https://');
+        if (!placeholder && !url.includes('{uid}')) return fail('Put {uid} in the wall link where the member\'s ID goes, e.g. https://wall.com/?app=123&user_id={uid}. Your wall\'s dashboard shows the link with its own placeholder like [USER_ID]; that works too.');
         if (!(rate > 0 && rate <= 100)) return fail('Enter how many dollars one unit of the wall\'s currency is worth, like 0.001.');
         const ips = clip(body.ips, 1000).split(/[\s,]+/).filter(Boolean).join(', ');
         const signNew = clip(body.sign_secret, 200), signClear = !!body.sign_clear;
