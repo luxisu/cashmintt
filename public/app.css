@@ -2283,3 +2283,11 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .invrow b{display:block;font-size:14px}.invrow small{color:var(--mut);font-size:12.5px}
 .invrow code{font-weight:800;letter-spacing:.04em;background:var(--bg2);padding:4px 8px;border-radius:8px}
 @media(max-width:520px){.invreqf{flex-wrap:wrap}.invreqf .btn{width:100%}}
+
+/* Discord on the landing page */
+.lhdsc{gap:8px;color:#fff;background:#5865F2!important;box-shadow:none!important}
+.lhdsc svg{width:18px;height:18px}
+.lhdsc:hover{filter:brightness(1.1)}
+.invonly a{color:var(--em);font-weight:700;text-decoration:underline;text-underline-offset:2px}
+@media(max-width:560px){.lhdsc span{display:none}.lhdsc{padding:0 11px}}
+.invonly{border-radius:16px;text-align:left}.invonly span{min-width:0}
