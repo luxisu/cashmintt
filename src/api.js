@@ -1546,11 +1546,15 @@ export async function onRequest({ request, env, params }) {
         return json({ rows });
       }
       if (a === 'walls' && M === 'POST') {
-        const name = clip(body.name, 40), url = clip(body.url, 600), kind = body.kind === 'surveys' ? 'surveys' : 'offers';
+        const name = clip(body.name, 40), kind = body.kind === 'surveys' ? 'surveys' : 'offers';
+        // Walls use different placeholders for the member ID; turn the common ones into {uid}.
+        let url = clip(body.url, 600).trim().replace(/^http:\/\//i, 'https://');
+        url = url.replace(/\{\s*(user_?id|userid|uid|sub_?id|subid|player_?id|external_?id|USER_?ID|USERID|UID|SUB_?ID|SUBID)\s*\}|\[\s*(user_?id|userid|uid|sub_?id|subid|USER_?ID|USERID|UID|SUB_?ID|SUBID)\s*\]|%(user_?id|userid|uid|subid|USER_?ID|USERID|UID|SUBID)%|\$\{?(user_?id|uid|USER_?ID|UID)\}?|\{\{\s*(user_?id|uid|USER_?ID|UID)\s*\}\}|YOUR_?USER_?ID|USER_?ID_?HERE/g, '{uid}');
         const color = /^#[0-9a-fA-F]{6}$/.test(body.color || '') ? body.color : '#3d5cff';
         const rate = Number(body.usd_per_unit);
         if (name.length < 2) return fail('Give the wall a name.');
-        if (!/^https:\/\//.test(url) || !url.includes('{uid}')) return fail('The wall link must start with https:// and contain {uid} where the user ID goes.');
+        if (!/^https:\/\/[^\s]+$/.test(url)) return fail('The wall link must start with https://');
+        if (!url.includes('{uid}')) return fail('Put {uid} in the wall link where the member\'s ID goes, e.g. https://wall.com/?app=123&user_id={uid}. Your wall\'s dashboard shows the link with its own placeholder like [USER_ID]; that works too.');
         if (!(rate > 0 && rate <= 100)) return fail('Enter how many dollars one unit of the wall\'s currency is worth, like 0.001.');
         const ips = clip(body.ips, 1000).split(/[\s,]+/).filter(Boolean).join(', ');
         const signNew = clip(body.sign_secret, 200), signClear = !!body.sign_clear;
