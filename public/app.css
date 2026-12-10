@@ -2291,3 +2291,9 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .invonly a{color:var(--em);font-weight:700;text-decoration:underline;text-underline-offset:2px}
 @media(max-width:560px){.lhdsc span{display:none}.lhdsc{padding:0 11px}}
 .invonly{border-radius:16px;text-align:left}.invonly span{min-width:0}
+/* signup card clears the sticky top bar when scrolled to */
+#auth{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 92px)}
+/* plain-HTML copy for search engines; the app replaces it as soon as it loads */
+.seo{max-width:760px;margin:0 auto;padding:48px max(5vw,16px);color:#c9cfdd;font:16px/1.6 'DM Sans',system-ui,sans-serif;opacity:0;animation:seoin .3s 2s forwards}
+.seo h1{color:#fff;font-size:36px;line-height:1.1}.seo h2{color:#fff;font-size:20px;margin-top:28px}.seo a{color:#4bf0b0}
+@keyframes seoin{to{opacity:1}}
