@@ -1573,6 +1573,18 @@ export async function onRequest({ request, env, params }) {
           ]);
           return json({ ok: true });
         }
+        // Clear every fraud flag and let the member cash out: wipes their flag history, unfreezes them,
+        // allows linked accounts, and marks them trusted so the automatic checks don't freeze them again.
+        if (body.action === 'clearflags') {
+          const was = await db.prepare('SELECT frozen FROM users WHERE id = ?').bind(id).first();
+          if (!was) return fail('Member not found', 404);
+          await db.batch([
+            db.prepare('DELETE FROM risk WHERE user_id = ?').bind(id),
+            db.prepare("UPDATE users SET frozen = 0, frozen_note = '', linked_to = NULL, link_ok = 1, trusted = 1 WHERE id = ?").bind(id),
+          ]);
+          if (was.frozen) await notify(db, id, 'unfrozen', 'Your withdrawals are back on', 'The security check is done. You can cash out again.');
+          return json({ ok: true });
+        }
         if (body.action === 'allowalt' || body.action === 'blockalt') {
           const ok = body.action === 'allowalt';
           await db.prepare('UPDATE users SET link_ok = ?, linked_to = ? WHERE id = ?').bind(ok ? 1 : 0, null, id).run();
