@@ -2301,3 +2301,6 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 .lp-paid .lp-div{width:1px;align-self:stretch;background:var(--line);margin:2px 2px}
 .lp-paid .lp-pend{display:block;font-style:normal;font-size:12px;font-weight:600;color:#f5c451;margin-top:1px}
 @media(max-width:560px){.lp-paid{flex-wrap:wrap;gap:12px}.lp-paid .lp-pi{display:none}.lp-paid b{font-size:22px}.lp-paid .lp-live{margin-left:auto}}
+/* admin conversions: release a held reward */
+.cvrel{margin-top:6px;white-space:nowrap}
+.cvrel.sure{background:#f5c451!important;color:#2a1f00!important}

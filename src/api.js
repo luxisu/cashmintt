@@ -1354,7 +1354,7 @@ export async function onRequest({ request, env, params }) {
       // Moderators: review cash outs (approve or reject), look up members (devices, fingerprints, flags), ban or freeze, and see conversions.
       if (mod) {
         const okGet = M === 'GET' && (a === 'overview' || a === 'cashouts' || a === 'users' || /^users\/\d+$/.test(a) || a === 'conversions' || a === 'releases' || a === 'support' || /^support\/\d+$/.test(a));
-        const okPost = M === 'POST' && ((/^cashouts\/\d+$/.test(a) && ['approve', 'reject'].includes(body.action)) || (/^users\/\d+$/.test(a) && ['ban', 'unban', 'freeze', 'unfreeze'].includes(body.action)) || /^releases\/\d+$/.test(a) || /^support\/\d+(\/(close|reopen))?$/.test(a));
+        const okPost = M === 'POST' && ((/^cashouts\/\d+$/.test(a) && ['approve', 'reject'].includes(body.action)) || (/^users\/\d+$/.test(a) && ['ban', 'unban', 'freeze', 'unfreeze'].includes(body.action)) || /^releases\/\d+$/.test(a) || /^conversions\/\d+\/release$/.test(a) || /^support\/\d+(\/(close|reopen))?$/.test(a));
         if (!okGet && !okPost) return fail('Only the owner can do that.', 403);
         if (a === 'overview') {
           const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).first()).n || 0;
@@ -1714,6 +1714,19 @@ export async function onRequest({ request, env, params }) {
           return json({ ok: true });
         }
         return fail('Unknown action');
+      }
+      // Staff can release a held offer reward straight away, without the member asking or sending proof.
+      if (/^conversions\/\d+\/release$/.test(a) && M === 'POST') {
+        const id = +a.split('/')[1];
+        const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND kind != 'cashout'").bind(id).first();
+        if (!t) return fail('Conversion not found', 404);
+        if (t.status !== 'pending') return fail('This reward isn\'t on hold any more.');
+        const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(id).run();
+        if (!(up.meta && up.meta.changes)) return fail('This reward isn\'t on hold any more.');
+        await applyApproved(db, s, t);
+        await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = 'Released by staff', updated_at = ? WHERE tx_id = ? AND status = 'requested'").bind(now(), id).run();
+        await notify(db, t.user_id, 'released', usd(t.amount) + ' is now available', '"' + offerName(t.label) + '" was released early and added to your balance.', t.id);
+        return json({ ok: true });
       }
       if (a === 'conversions' && M === 'GET') {
         const q = new URL(request.url).searchParams;
