@@ -975,6 +975,8 @@ export async function onRequest({ request, env, params }) {
       if (!(await turnstileOk(env, body.turnstile, ip))) return fail('Please complete the security check and try again.');
       const u = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
       if (u && u.locked_until > now()) return fail('Too many attempts. Try again in a few minutes.', 429);
+      // Google sign-ups have no password until they set one in Settings.
+      if (u && !u.pass && u.google_sub && !u.banned) return fail('This account was made with Google, so it has no password yet. Tap "Continue with Google" to log in, then set a password in Settings to use email next time.', 401);
       if (!u || !u.pass || !safeEq(await hashPw(pw, u.salt), u.pass)) {
         if (u) { const f = u.fails + 1; await db.prepare('UPDATE users SET fails = ?, locked_until = ? WHERE id = ?').bind(f >= 5 ? 0 : f, f >= 5 ? now() + 15 * 6e4 : 0, u.id).run(); }
         return fail('That email and password do not match.', 401);
