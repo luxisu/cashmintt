@@ -761,6 +761,33 @@ async function sendHook(url, content) {
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; } finally { clearTimeout(t); }
 }
 // Posts each paid cash out to a Discord channel: "💵 Cashmint paid 🇺🇸 r**********0 $35.20 via Solana (SOL)."
+// Releases a held offer reward now (credits the balance like a normal approval).
+async function releaseTx(db, s, t, note) {
+  const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(t.id).run();
+  if (!(up.meta && up.meta.changes)) return false;
+  await applyApproved(db, s, t);
+  await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = ?, updated_at = ? WHERE tx_id = ? AND status = 'requested'").bind(note, now(), t.id).run();
+  return true;
+}
+// Records money the owner sent a member outside Cashmint as a paid cash out: takes it off their balance,
+// shows in their history and the admin Paid list, counts in the paid totals, and posts to the payout feed.
+async function manualPayout(env, db, s, userId, amount, method, dest, note) {
+  if (!METHODS[method]) return 'Pick how you sent it.';
+  if (!Number.isInteger(amount) || amount <= 0) return 'Enter the amount you sent.';
+  const r = await db.prepare('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, userId, amount).run();
+  if (!r.meta || !r.meta.changes) return 'Their balance is lower than that amount.';
+  const crypto = CRYPTO.includes(method);
+  if (!dest && crypto) dest = ((await db.prepare("SELECT dest FROM cashouts WHERE user_id = ? AND method = ? AND dest != '' ORDER BY id DESC LIMIT 1").bind(userId, method).first()) || {}).dest || '';
+  const hash = crypto ? (note.match(/\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/) || [])[0] || null : null;
+  // Without a wallet address there is nothing to look up on the blockchain, so skip the automatic search.
+  const look = crypto && !hash && dest && s.auto_detect;
+  const c = await db.prepare("INSERT INTO cashouts(user_id, method, dest, amount, status, note, tx_hash, feed_pending, approved_by, created_at, updated_at, ip, country) VALUES(?,?,?,?,'paid',?,?,?,?,?,?,'','') RETURNING *").bind(userId, method, dest || 'Sent manually', amount, note || 'Sent manually', hash || (look ? null : ''), look ? 1 : 0, 0, now(), now()).first();
+  const mn = METHODS[method].n;
+  await db.prepare("INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at) VALUES(?, 'cashout', ?, 'approved', 'cashout', ?, ?, ?)").bind(userId, -amount, 'c:' + c.id, 'Cash out · ' + mn + ' (sent manually)', now()).run();
+  await notify(db, userId, 'cashout_paid', 'Cash out sent: ' + usd(amount), 'We sent you ' + usd(amount) + ' by ' + mn + '.' + (hash ? ' Tap to see the transaction.' : ''));
+  if (!look) await postPayout(db, c, hash);
+  return null;
+}
 async function postPayout(db, c, txHash, test) {
   try {
     const s = await settings(db);
@@ -1577,6 +1604,11 @@ export async function onRequest({ request, env, params }) {
         }
         // Clear every fraud flag and let the member cash out: wipes their flag history, unfreezes them,
         // allows linked accounts, and marks them trusted so the automatic checks don't freeze them again.
+        if (body.action === 'manualpay') {
+          if (!owner) return fail('Only the owner can do this.', 403);
+          const err = await manualPayout(env, db, s, id, Math.round(Number(body.amount)), String(body.method || ''), clip(body.dest, 200).trim(), clip(body.note, 300).trim());
+          return err ? fail(err) : json({ ok: true });
+        }
         if (body.action === 'clearflags') {
           const was = await db.prepare('SELECT frozen FROM users WHERE id = ?').bind(id).first();
           if (!was) return fail('Member not found', 404);
@@ -1734,13 +1766,20 @@ export async function onRequest({ request, env, params }) {
         const id = +a.split('/')[1];
         const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND kind != 'cashout'").bind(id).first();
         if (!t) return fail('Conversion not found', 404);
-        if (t.status !== 'pending') return fail('This reward isn\'t on hold any more.');
-        const up = await db.prepare("UPDATE tx SET status = 'approved' WHERE id = ? AND status = 'pending'").bind(id).run();
-        if (!(up.meta && up.meta.changes)) return fail('This reward isn\'t on hold any more.');
-        await applyApproved(db, s, t);
-        await db.prepare("UPDATE release_requests SET status = 'approved', admin_note = 'Released by staff', updated_at = ? WHERE tx_id = ? AND status = 'requested'").bind(now(), id).run();
+        if (t.status !== 'pending' || !(await releaseTx(db, s, t, 'Released by staff'))) return fail('This reward isn\'t on hold any more.');
         await notify(db, t.user_id, 'released', usd(t.amount) + ' is now available', '"' + offerName(t.label) + '" was released early and added to your balance.', t.id);
         return json({ ok: true });
+      }
+      // Owner sent a held offer's money by hand: release it, then record that amount as a paid cash out.
+      if (/^conversions\/\d+\/manual$/.test(a) && M === 'POST') {
+        if (!owner) return fail('Only the owner can do this.', 403);
+        const id = +a.split('/')[1];
+        const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND kind != 'cashout'").bind(id).first();
+        if (!t) return fail('Conversion not found', 404);
+        if (!METHODS[String(body.method || '')]) return fail('Pick how you sent it.');
+        if (t.status !== 'pending' || !(await releaseTx(db, s, t, 'Paid manually'))) return fail('This reward isn\'t on hold any more.');
+        const err = await manualPayout(env, db, s, t.user_id, t.amount, String(body.method), clip(body.dest, 200).trim(), clip(body.note, 300).trim() || 'Paid manually for "' + offerName(t.label) + '"');
+        return err ? fail(err) : json({ ok: true });
       }
       if (a === 'conversions' && M === 'GET') {
         const q = new URL(request.url).searchParams;
