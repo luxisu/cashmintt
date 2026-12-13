@@ -73,7 +73,7 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  for (const col of ['invites ADD COLUMN owner_id INTEGER', 'users ADD COLUMN release_access INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
+  for (const col of ['cashouts ADD COLUMN offer_tx INTEGER', 'invites ADD COLUMN owner_id INTEGER', 'users ADD COLUMN release_access INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0', 'walls ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN via_invite TEXT', 'cashouts ADD COLUMN feed_pending INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN is_mod INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN approved_by INTEGER', 'users ADD COLUMN discord_id TEXT', 'users ADD COLUMN google_sub TEXT', 'cashouts ADD COLUMN ip TEXT', 'cashouts ADD COLUMN tx_hash TEXT', 'logins ADD COLUMN fp TEXT', 'boosts ADD COLUMN label_only INTEGER NOT NULL DEFAULT 0', 'boosts ADD COLUMN hide_src INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN last_page TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN linked_to INTEGER', 'users ADD COLUMN link_ok INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN signup_net TEXT', 'cashouts ADD COLUMN auto_paid INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN username TEXT', "users ADD COLUMN bio TEXT NOT NULL DEFAULT ''", 'users ADD COLUMN private INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0', 'users ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0', "users ADD COLUMN frozen_note TEXT NOT NULL DEFAULT ''", "tx ADD COLUMN offer_ref TEXT NOT NULL DEFAULT ''", 'walls ADD COLUMN logo_v INTEGER NOT NULL DEFAULT 0', 'cashouts ADD COLUMN country TEXT', "walls ADD COLUMN ips TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN sign_secret TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_url TEXT NOT NULL DEFAULT ''", "walls ADD COLUMN feed_hidden TEXT NOT NULL DEFAULT '[]'", "walls ADD COLUMN feed_hidden_cats TEXT NOT NULL DEFAULT '[]'"]) {
     try { await db.prepare('ALTER TABLE ' + col).run(); } catch (e) {} // already added
   }
   // One-time settings change (Dec 2026 fix list): $1 minimum cash out, coin flip closed. Runs once; the owner can change both in Admin after.
@@ -771,7 +771,7 @@ async function releaseTx(db, s, t, note) {
 }
 // Records money the owner sent a member outside Cashmint as a paid cash out: takes it off their balance,
 // shows in their history and the admin Paid list, counts in the paid totals, and posts to the payout feed.
-async function manualPayout(env, db, s, userId, amount, method, dest, note) {
+async function manualPayout(env, db, s, userId, amount, method, dest, note, offerTx) {
   if (!METHODS[method]) return 'Pick how you sent it.';
   if (!Number.isInteger(amount) || amount <= 0) return 'Enter the amount you sent.';
   const r = await db.prepare('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, userId, amount).run();
@@ -781,7 +781,7 @@ async function manualPayout(env, db, s, userId, amount, method, dest, note) {
   const hash = crypto ? (note.match(/\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|[1-9A-HJ-NP-Za-km-z]{80,90})\b/) || [])[0] || null : null;
   // Without a wallet address there is nothing to look up on the blockchain, so skip the automatic search.
   const look = crypto && !hash && dest && s.auto_detect;
-  const c = await db.prepare("INSERT INTO cashouts(user_id, method, dest, amount, status, note, tx_hash, feed_pending, approved_by, created_at, updated_at, ip, country) VALUES(?,?,?,?,'paid',?,?,?,?,?,?,'','') RETURNING *").bind(userId, method, dest || 'Sent manually', amount, note || 'Sent manually', hash || (look ? null : ''), look ? 1 : 0, 0, now(), now()).first();
+  const c = await db.prepare("INSERT INTO cashouts(user_id, method, dest, amount, status, note, tx_hash, feed_pending, approved_by, created_at, updated_at, ip, country, offer_tx) VALUES(?,?,?,?,'paid',?,?,?,?,?,?,'','',?) RETURNING *").bind(userId, method, dest || 'Sent manually', amount, note || 'Sent manually', hash || (look ? null : ''), look ? 1 : 0, 0, now(), now(), offerTx || null).first();
   const mn = METHODS[method].n;
   await db.prepare("INSERT INTO tx(user_id, kind, amount, status, source, ext_id, label, created_at) VALUES(?, 'cashout', ?, 'approved', 'cashout', ?, ?, ?)").bind(userId, -amount, 'c:' + c.id, 'Cash out · ' + mn + ' (sent manually)', now()).run();
   await notify(db, userId, 'cashout_paid', 'Cash out sent: ' + usd(amount), 'We sent you ' + usd(amount) + ' by ' + mn + '.' + (hash ? ' Tap to see the transaction.' : ''));
@@ -1777,8 +1777,13 @@ export async function onRequest({ request, env, params }) {
         const t = await db.prepare("SELECT * FROM tx WHERE id = ? AND kind != 'cashout'").bind(id).first();
         if (!t) return fail('Conversion not found', 404);
         if (!METHODS[String(body.method || '')]) return fail('Pick how you sent it.');
-        if (t.status !== 'pending' || !(await releaseTx(db, s, t, 'Paid manually'))) return fail('This reward isn\'t on hold any more.');
-        const err = await manualPayout(env, db, s, t.user_id, t.amount, String(body.method), clip(body.dest, 200).trim(), clip(body.note, 300).trim() || 'Paid manually for "' + offerName(t.label) + '"');
+        if (await db.prepare("SELECT 1 FROM cashouts WHERE offer_tx = ? AND status = 'paid'").bind(id).first()) return fail('This offer is already marked as paid.');
+        // Approved: the reward is already in their balance, so only take it off. Pending: release it first.
+        if (t.status === 'approved') {
+          const b = await db.prepare('SELECT balance FROM users WHERE id = ?').bind(t.user_id).first();
+          if (!b || b.balance < t.amount) return fail('Their balance (' + usd(b ? b.balance : 0) + ') is lower than this offer. They may have cashed it out already.');
+        } else if (t.status !== 'pending' || !(await releaseTx(db, s, t, 'Paid manually'))) return fail('This offer was reversed, so there is nothing to pay.');
+        const err = await manualPayout(env, db, s, t.user_id, t.amount, String(body.method), clip(body.dest, 200).trim(), clip(body.note, 300).trim() || 'Paid manually for "' + offerName(t.label) + '"', id);
         return err ? fail(err) : json({ ok: true });
       }
       if (a === 'conversions' && M === 'GET') {
@@ -1789,7 +1794,7 @@ export async function onRequest({ request, env, params }) {
         if (st) { where.push('t.status = ?'); args.push(st); }
         if (who) { where.push('(u.email LIKE ? OR u.name LIKE ? OR u.username LIKE ? OR CAST(u.id AS TEXT) = ?)'); args.push('%' + who + '%', '%' + who + '%', '%' + who + '%', who); }
         if (before) { where.push('t.id < ?'); args.push(before); }
-        const rows = (await db.prepare(`SELECT t.id, t.user_id, t.amount, t.status, t.source, t.ext_id, t.label, t.created_at, t.release_at, u.name, u.email, u.username, u.avatar_v, u.banned, u.trusted
+        const rows = (await db.prepare(`SELECT t.id, t.user_id, t.amount, t.status, t.source, t.ext_id, t.label, t.created_at, t.release_at, u.name, u.email, u.username, u.avatar_v, u.banned, u.trusted, (SELECT 1 FROM cashouts c WHERE c.offer_tx = t.id AND c.status = 'paid') AS paid_manual
           FROM tx t JOIN users u ON u.id = t.user_id WHERE ${where.join(' AND ')} ORDER BY t.id DESC LIMIT 51`).bind(...args).all()).results || [];
         const more = rows.length > 50; if (more) rows.pop();
         const sum = async (since) => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status != 'reversed' THEN amount ELSE 0 END),0) AS credited, COALESCE(SUM(CASE WHEN status = 'reversed' THEN amount ELSE 0 END),0) AS reversed, COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END),0) AS pending FROM tx WHERE kind = 'offer' AND created_at > ?" + (wall ? ' AND source = ?' : '')).bind(...(wall ? [since, 'wall:' + wall] : [since])).first();

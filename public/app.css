@@ -2304,3 +2304,4 @@ img.av{max-width:none;object-fit:cover;aspect-ratio:1}
 /* admin conversions: release a held reward */
 .cvrel{margin-top:6px;white-space:nowrap}
 .cvrel.sure{background:#f5c451!important;color:#2a1f00!important}
+.cvpm{display:inline-flex;align-items:center;gap:5px;margin-top:6px}
